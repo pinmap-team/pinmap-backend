@@ -39,13 +39,25 @@ class DecisionsTests(unittest.TestCase):
             self.assertEqual(decisions.classify('칵테일 바',SETTINGS)['category'],'food')
         with patch('decisions.call',return_value={'kind':answer('unknown'),'category':answer('recipe')}):
             self.assertEqual(decisions.classify('바질 파스타 조리법',SETTINGS)['category'],'recipe')
-        for response in ({'kind':answer('fake'),'category':answer('food')},
+        for response in ({'kind':answer('fake'),'category':answer('fake')},
                          {'kind':answer('place'),'category':answer('food',.2)},
                          {'kind':answer('place'),'category':answer('food',float('nan'))}):
             with patch('decisions.call',return_value=response):
                 self.assertEqual(decisions.classify('주점',SETTINGS)['source'],'rules')
         with patch('decisions.call',side_effect=TimeoutError):
             self.assertEqual(decisions.classify('주점',SETTINGS)['status'],'unavailable')
+    def test_clear_category_survives_uncertain_content_kind(self):
+        for kind_answer in (answer('unknown', .45), answer('place', .65), answer('fake')):
+            with patch('decisions.call',return_value={
+                    'kind':kind_answer,'category':answer('recipe', .94)}):
+                classified=decisions.classify('바질 토마토 파스타 조리법',SETTINGS)
+            self.assertEqual(classified['status'],'classified')
+            self.assertEqual(classified['category'],'recipe')
+            self.assertEqual(classified['kind'],'unknown')
+            self.assertEqual(classified['confidence'],.94)
+        with patch('decisions.call',return_value={
+                'kind':answer('place', .96),'category':answer('recipe', .65)}):
+            self.assertEqual(decisions.classify('모호한 게시물',SETTINGS)['status'],'low_confidence')
     def test_batch_validates_ids_and_abstention(self):
         tasks=[{'id':'venue_'+str(i),'name':'모래','context':'합정 카페',
                 'candidates':[{'name':'모래','address':'서울 마포구'}]} for i in range(3)]

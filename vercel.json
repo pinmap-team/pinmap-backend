@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "api/map-config.js": {
+      "maxDuration": 35
+    },
     "api/billing/webhook.js": {
       "maxDuration": 60
     },

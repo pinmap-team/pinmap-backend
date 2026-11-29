@@ -13,6 +13,7 @@ from place_server import extract_link, extract_one, normalize_ai_places, print_r
 
 class AiOnlyPipelineTests(unittest.TestCase):
     def test_broad_caption_location_is_recovered_from_published_listing(self):
+        stages = []
         bundle = {'places': [{'name': '물의집', 'address': '경기 양평', 'source': 'caption',
                               'evidence': '물의집 경기 양평', 'evidence_file': '',
                               'time_seconds': None, 'uncertain': False,
@@ -33,7 +34,9 @@ class AiOnlyPipelineTests(unittest.TestCase):
              patch('place_server.classify_content', return_value={'source': 'rules'}):
             result = extract_one({'post_id': 'ig_Test123',
                                   'source_url': 'https://www.instagram.com/p/Test123/',
-                                  'caption': '물의집 경기 양평'}, content_types=('place',))
+                                  'caption': '물의집 경기 양평'}, content_types=('place',),
+                                 progress=lambda completed, label: stages.append(completed))
+        self.assertEqual(stages, [3, 4, 5, 6, 7])
         lookup.assert_called_once()
         self.assertEqual(result['places'][0]['address'], published['address'])
         self.assertEqual(result['places'][0]['coordinate_source'], 'ai_web_source')

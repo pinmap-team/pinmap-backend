@@ -1159,9 +1159,9 @@ def caption_analysis_policy(caption, content_types, places=None, events=None):
                             'event' in content_types, event_signals(caption))
 
 
-def extract_one(post, media_root=None, ignore_caption=False, content_types=('place',), analysis_context=None):
+def extract_one(post, media_root=None, ignore_caption=False, content_types=('place',), analysis_context=None, progress=None):
     if os.getenv('PINMAP_AI_ONLY_ANALYSIS', '0') == '1':
-        return extract_one_ai_only(post, media_root, ignore_caption, content_types, analysis_context)
+        return extract_one_ai_only(post, media_root, ignore_caption, content_types, analysis_context, progress)
     context = analysis_context if analysis_context is not None else {}
     context.setdefault('counts', {})
     post_id = post['post_id']
@@ -1188,6 +1188,8 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
         with tempfile.TemporaryDirectory(prefix='pinmap-place-') as temp:
             with measure_stage(context, 'prepare_media'):
                 images, media_notes = prepare_images(files, Path(temp))
+            if progress:
+                progress(3, '사진·영상 분석 준비 완료')
             notes.extend(media_notes)
             context['counts']['ocr_images'] = len(images)
             context['counts']['image_files'] = sum(p.suffix.lower() in IMAGE_EXT for p in files)
@@ -1205,6 +1207,8 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
                     rows, ocr_notes = ocr_images(images)
                 with measure_stage(context, 'audio'):
                     transcripts, audio_notes = transcribe_videos(files, Path(temp))
+            if progress:
+                progress(4, '화면 글자·음성 분석 완료')
             context['ocr_rows'] = rows
             observed_text = [{'file': row['source_file'], 'time_seconds': row['time_seconds'],
                               'lines': row['lines'][:15]} for row in rows]
@@ -1231,9 +1235,14 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
         if not files:
             notes.append('사진·영상 원본이 없어 미디어 분석을 완료하지 못했습니다.')
     else:
+        if progress:
+            progress(3, '추가 미디어 준비 생략')
+            progress(4, '추가 미디어 분석 생략')
         with track_ai_cache(context['counts']):
             ai_title, ai_summary = complete_ai_analysis(caption, rows, images, [], [], places, events,
                                                        want_places, want_events, notes, context)
+    if progress:
+        progress(5, 'AI 콘텐츠 분석 완료')
     if places and events:
         places = without_event_title_places(places, events)
     if want_places:
@@ -1248,6 +1257,8 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
                     place['area_hint'] = area.group(1).strip()
         with measure_stage(context, 'map_lookup'):
             notes.extend(resolve_missing_addresses(places, caption))
+    if progress:
+        progress(6, '장소 위치 분석 완료')
     map_locations = map_locations_from_places(places)
     status = ('extracted' if places and not events and all(not p['needs_review'] for p in places)
               else 'needs_review' if places or events
@@ -1257,6 +1268,8 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
         [str(t.get('text') or '') for t in audio_transcripts])
     with measure_stage(context, 'classification'):
         classification = classify_content(classification_text, ai_settings())
+    if progress:
+        progress(7, '콘텐츠 분류 완료')
     context['counts']['classification_source'] = classification.get('source')
     content_kind = ('mixed' if places and events else 'place' if places else 'event' if events else 'unknown')
     return {'post_id': post_id, 'source_url': post['source_url'], 'status': status,
@@ -1269,7 +1282,7 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
             'audio_transcripts': audio_transcripts, 'notes': notes}
 
 
-def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_types=('place',), analysis_context=None):
+def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_types=('place',), analysis_context=None, progress=None):
     """Analyze every collected visual segment through bounded AI API chunks."""
     context = analysis_context if analysis_context is not None else {}
     counts = context.setdefault('counts', {})
@@ -1342,9 +1355,13 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
             counts['ai_media_images_skipped'] = len(images) - len(prepared)
             images = prepared
         notes.extend(media_notes)
+        if progress:
+            progress(3, '사진·영상 분석 준비 완료')
         counts['ai_media_images'] = len(images)
         with measure_stage(context, 'audio'):
             transcripts, audio_notes = transcribe_videos(files, work)
+        if progress:
+            progress(4, '음성 분석 완료')
         notes.extend(audio_notes)
         chunks = [images[index:index + chunk_size] for index in range(0, len(images), chunk_size)]
         if not chunks and (caption.strip() or transcripts):
@@ -1374,6 +1391,8 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                     bundles = list(pool.map(analyze_chunk, enumerate(chunks)))
         else:
             bundles = []
+        if progress:
+            progress(5, 'AI 콘텐츠 구간 분석 완료')
         counts['ai_media_chunk_failures'] = sum(bundle is None for bundle, _ in bundles)
         for index, ((bundle, error), chunk) in enumerate(zip(bundles, chunks)):
             if bundle is None:
@@ -1456,6 +1475,8 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                              coordinate_source='ai_web_source', map_selection='ai_web_source',
                              location_source_url=found['source_url'])
         counts['ai_location_estimated'] = sum(valid_world_point(place.get('coordinates')) for place in places)
+        if progress:
+            progress(6, '장소 위치 분석 완료')
         if len(summaries) == 1:
             ai_title, ai_summary, _ = normalize_ai_summary(
                 {'title': summaries[0][0], 'summary': summaries[0][1]})
@@ -1480,6 +1501,8 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                                     [part.get('text', '') for part in transcripts])
     with measure_stage(context, 'classification'):
         classification = classify_content(classification_text, settings)
+    if progress:
+        progress(7, '콘텐츠 분류 완료')
     counts['classification_source'] = classification.get('source')
     complete = (ai_title and ai_summary and not counts['ai_media_chunk_failures']
                 and not counts['ai_media_images_skipped'] and not counts.get('ai_summary_failed'))
@@ -1845,7 +1868,7 @@ def normalize_content_types(value):
     return tuple(value)
 
 
-def extract_link(url, ignore_caption=False, content_types=None):
+def extract_link(url, ignore_caption=False, content_types=None, progress=None):
     url = canonical_link(url)
     types = normalize_content_types(content_types)
     place_only = types == ('place',)
@@ -1869,6 +1892,8 @@ def extract_link(url, ignore_caption=False, content_types=None):
                 observed = collect_link(url, 'caption', media_root, browser_profile)
         elif media_first:
             context.setdefault('timings', {})['collect_caption'] = 0
+        if progress:
+            progress(1, '게시물 정보 수집 완료')
         if observed.get('status') != 'collected':
             return {'schema_version': 1, 'place_only_test': place_only, 'category_classification': False,
                     'input': 'instagram_link', 'results': [{'post_id': observed.get('post_id'),
@@ -1898,11 +1923,14 @@ def extract_link(url, ignore_caption=False, content_types=None):
                 if not observed.get(field) and collected.get(field):
                     observed[field] = collected[field]
             notes += collected.get('notes', [])
+        if progress:
+            progress(2, '사진·영상 수집 완료' if need_media else '사진·영상 수집 생략')
         post = {'post_id': observed['post_id'], 'source_url': observed['source_url'], 'caption': caption,
                 'author_username': observed.get('author_username'),
                 'author_profile_data_url': observed.get('author_profile_data_url')}
         print('3/3 콘텐츠 분석 중... 미디어가 많으면 몇 분 걸릴 수 있습니다.', file=sys.stderr, flush=True)
-        result = extract_one(post, media_root, ignore_caption, types, analysis_context=context)
+        result = extract_one(post, media_root, ignore_caption, types,
+                             analysis_context=context, progress=progress)
         if ai_only and media_notes:
             result['status'] = 'needs_media_or_ai'
         media_dir = media_root / observed['post_id']
@@ -1924,6 +1952,8 @@ def extract_link(url, ignore_caption=False, content_types=None):
         result['notes'] = list(dict.fromkeys(notes + result['notes']))
         context['total_seconds'] = round(time.monotonic() - analysis_started, 3)
         result['analysis_metrics'] = {key: value for key, value in context.items() if key != 'ocr_rows'}
+        if progress:
+            progress(8, '게시물 분석 결과 정리 완료')
         return {'schema_version': 1, 'place_only_test': place_only, 'category_classification': result.get('classification', {}).get('source') in ('gemini_decisions', 'openai_decisions'),
                 'input': 'instagram_link', 'results': [result]}
 
@@ -2000,14 +2030,14 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(supplied, 'Bearer ' + token):
             return self.respond(401, {'error': 'unauthorized'})
         parsed = urlparse(self.path)
-        if parsed.path not in ('/extract', '/media', '/extract-link', '/extract-capture', '/resolve-places'):
+        if parsed.path not in ('/extract', '/media', '/extract-link', '/extract-link-stream', '/extract-capture', '/resolve-places'):
             return self.respond(404, {'error': 'not_found'})
         try:
             size = int(self.headers.get('Content-Length', '0'))
             limit = (MAX_ZIP if parsed.path == '/extract' else
                      (128 * 1024 if parsed.path == '/resolve-places' else
                       (3 * 1024 * 1024 if parsed.path == '/extract-capture' else
-                       (1024 * 1024 if parsed.path == '/extract-link' else 150 * 1024 * 1024))))
+                       (1024 * 1024 if parsed.path in ('/extract-link', '/extract-link-stream') else 150 * 1024 * 1024))))
             if size < 1 or size > limit:
                 raise ValueError('요청 파일 크기가 허용 범위를 벗어났습니다.')
             if parsed.path == '/resolve-places':
@@ -2016,10 +2046,36 @@ class Handler(BaseHTTPRequestHandler):
                 result = resolve_places_request(json.loads(self.rfile.read(size)))
                 self.respond(200, result)
                 return
-            if parsed.path == '/extract-link':
+            if parsed.path in ('/extract-link', '/extract-link-stream'):
                 request = json.loads(self.rfile.read(size))
                 if not isinstance(request, dict):
                     raise ValueError('게시물 링크 요청 형식이 올바르지 않습니다.')
+                if parsed.path == '/extract-link-stream':
+                    canonical_link(request.get('url', ''))
+                    normalize_content_types(request.get('content_types'))
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Connection', 'close')
+                    self.end_headers()
+                    self.close_connection = True
+                    def send(event):
+                        self.wfile.write((json.dumps(event, ensure_ascii=False) + '\n').encode('utf-8'))
+                        self.wfile.flush()
+                    try:
+                        result = extract_link(request['url'], request.get('ignore_caption') is True,
+                                              request.get('content_types'),
+                                              lambda completed, stage: send({'type': 'progress',
+                                                  'completed': completed, 'total': 8, 'stage': stage}))
+                        send({'type': 'result', 'data': result})
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    except Exception:
+                        try:
+                            send({'type': 'error', 'error': 'extractor_unavailable'})
+                        except (BrokenPipeError, ConnectionResetError):
+                            pass
+                    return
                 result = extract_link(request.get('url', ''), request.get('ignore_caption') is True,
                                       request.get('content_types'))
                 self.respond(200, result)

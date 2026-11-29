@@ -112,6 +112,51 @@ class AnalysisPerformanceTests(unittest.TestCase):
             self.assertEqual(result['map_locations'][0]['image_source_file'],'link-slide-03.jpg')
             ai.assert_not_called()
 
+    def test_caption_place_uses_identified_video_scene(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'link-video.mp4').write_bytes(b'video')
+            result = {'map_locations': [{'name': '노즈커피', 'evidence': {'kind': 'caption'}}]}
+            frame = root / 'link-video-frame-001.jpg'
+            def sample(_videos, _work, **_kwargs):
+                frame.write_bytes(b'frame')
+                return ([{'path': str(frame), 'kind': 'video_frame'}], [])
+            def convert(command, **_kwargs):
+                Path(command[-1]).write_bytes(b'photo')
+                return SimpleNamespace(returncode=0)
+            with patch('place_server.ffmpeg_bin', return_value='ffmpeg'), \
+                 patch('place_server.prepare_images', side_effect=sample), \
+                 patch('place_server.ai_match_location_images', return_value={'노즈커피': frame.name}) as match, \
+                 patch('place_server.subprocess.run', side_effect=convert):
+                attach_location_images(result, root, ocr_rows=[])
+            self.assertIn(frame, match.call_args.args[1])
+            self.assertEqual(result['map_locations'][0]['image_source_file'], frame.name)
+            self.assertTrue(result['map_locations'][0]['image_data_url'].startswith('data:image/jpeg;base64,'))
+
+    def test_unidentified_video_scene_keeps_post_cover_fallback_available(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'video-frame-001000ms.jpg').write_bytes(b'frame')
+            result = {'map_locations': [{'name': '노즈커피', 'evidence': {'kind': 'caption'}}],
+                      'cover_data_url': 'data:image/jpeg;base64,YQ=='}
+            with patch('place_server.ffmpeg_bin', return_value='ffmpeg'), \
+                 patch('place_server.ai_match_location_images', return_value={}):
+                attach_location_images(result, root, ocr_rows=[])
+            self.assertNotIn('image_data_url', result['map_locations'][0])
+            self.assertEqual(result['cover_data_url'], 'data:image/jpeg;base64,YQ==')
+
+    def test_audio_timestamp_does_not_choose_an_unverified_scene(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'video.mp4').write_bytes(b'video')
+            result = {'map_locations': [{'name': '노즈커피',
+                       'evidence': {'kind': 'audio', 'file': 'video.mp4', 'time_seconds': 2}}]}
+            with patch('place_server.ffmpeg_bin', return_value='ffmpeg'), \
+                 patch('place_server.prepare_images', return_value=([], [])), \
+                 patch('place_server.ai_match_location_images', return_value={}):
+                attach_location_images(result, root, ocr_rows=[])
+            self.assertNotIn('image_data_url', result['map_locations'][0])
+
     def test_carousel_name_match_tolerates_one_ocr_character_error(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)

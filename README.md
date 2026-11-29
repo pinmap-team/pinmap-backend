@@ -66,6 +66,8 @@ Cloud Run 추출기는 먼저 Scrapling HTTP 요청으로 지정된 공개 사�
 
 공식 저장 API인 `POST /api/content-save`는 동일한 Bearer 토큰과 요청 본문을 사용하며 `{item, analysis_status, analysis_notes, warnings}`를 반환합니다. `GET /api/content-save?limit=2&offset=0`은 `{items, next_offset}`을 반환합니다. 두 매개변수는 선택 사항이며, 포함된 이미지 데이터가 함수 응답 크기 제한을 넘지 않도록 페이지당 최대 2개 항목을 반환합니다. `DELETE /api/content-save`는 `{"url":"https://www.instagram.com/p/.../"}`를 받아 `{deleted}`를 반환합니다. 분석 오류가 발생하면 링크는 검토가 필요한 상태로 저장할 수 있습니다. 데이터베이스에는 원본 동영상, 캡션 전문, OCR 결과 전문을 저장하지 않습니다. 프로필·표지·장소 썸네일에는 각각 명시적인 크기 제한이 있고, 생략된 썸네일은 `warnings`에 표시됩니다. 로그인한 브라우저에는 Supabase 공개 키만 전달됩니다. 백엔드는 저장용 비밀 키를 사용하기 전에 액세스 토큰을 별도로 검증합니다.
 
+기존 Instagram 저장 게시물의 장소 표지를 다시 찾을 때는 `PATCH /api/content-save`에 `{url}`을 보냅니다. 로그인한 계정의 해당 항목만 재분석하고 비어 있는 장소 사진만 채우며, 장소명·주소·좌표·메모와 게시물 표지는 유지합니다. 응답은 `{item, updated}`입니다.
+
 이 저장소는 `pinmap-team`에서 공개되어 있으며, 기존 `pinmap-backend` Vercel 프로젝트에 직접 연결되어 있습니다. `main`에 푸시하면 Vercel API가 배포되고, 풀 리퀘스트에는 미리보기 배포가 제공됩니다. GitHub의 `Backend tests` 워크플로가 코드를 검사하지만 Vercel의 기본 Git 배포는 이 워크플로가 통과할 때까지 기다리지 않습니다. 미리보기 환경에 서버 전용 테스트 자격 정보가 있으므로 Vercel 프로젝트의 Git Fork Protection을 활성화된 상태로 유지합니다.
 
 Vercel의 Git 배포는 별도의 Cloud Run 추출기를 다시 배포하지 않습니다. `.vercel/`과 로컬 테스트 접근 코드 파일을 Git에 올리지 마세요. 배포에 실패하면 다시 변경하기 전에 Vercel 프로젝트의 배포 로그와 GitHub 테스트 결과를 확인합니다.

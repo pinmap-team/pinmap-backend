@@ -65,6 +65,49 @@ test('unlocated places retain distinct scene covers within the shared image budg
   assert(invalid.media_warnings.some(warning=>warning.code==='place_image_omitted'));
 });
 
+test('photo refresh fills only missing place images and preserves saved place data', () => {
+  const previous={places:[{name:'크림라벨',memo:'직접 남긴 정보',address:'서울숲2길 34'},
+    {name:'터틀힙',address:'연남동'}],map_locations:[{name:'크림라벨',coordinates:{lat:37.5,lng:127}}]};
+  const updated=handler.mergePlaceImages(previous,{places:[
+    {name:'크림라벨',image_data_url:'data:image/jpeg;base64,QUFB'},
+    {name:'터틀힙',image_data_url:'data:image/jpeg;base64,QkJC'}],map_locations:[]});
+  assert.equal(updated.updated,2);
+  assert.equal(updated.mapLocations[0].image_data_url,'data:image/jpeg;base64,QUFB');
+  assert.equal(updated.places[1].image_data_url,'data:image/jpeg;base64,QkJC');
+  assert.equal(updated.places[0].image_data_url,undefined);
+  assert.equal(updated.places[0].memo,'직접 남긴 정보');
+  assert.equal(previous.map_locations[0].image_data_url,undefined);
+});
+
+test('PATCH refreshes only the signed-in user saved photo fields', async () => {
+  const restore=configure(), oldFetch=global.fetch;
+  const previous={id:'saved-1',user_id:userId,source_url:post,updated_at:'2026-11-30T00:00:00Z',
+    places:[{name:'크림라벨',address:'원래 주소'}],map_locations:[],cover_data_url:'data:image/jpeg;base64,Q09WRVI='};
+  try {
+    global.fetch=async (url,options={})=>{
+      const target=String(url);
+      if(target.endsWith('/auth/v1/user'))return reply(user);
+      if(target.includes('/pinmap_saved_content')&&options.method==='PATCH'){
+        const body=JSON.parse(options.body);
+        assert.deepEqual(Object.keys(body).sort(),['map_locations','places']);
+        assert.equal(body.places[0].address,'원래 주소');
+        assert.equal(body.places[0].image_data_url,'data:image/jpeg;base64,QUFB');
+        assert.equal(new URL(target).searchParams.get('user_id'),`eq.${userId}`);
+        assert.equal(new URL(target).searchParams.get('updated_at'),`eq.${previous.updated_at}`);
+        return reply([{...previous,...body}]);
+      }
+      if(target.includes('/pinmap_saved_content'))return reply([previous]);
+      if(target.endsWith('/extract-link'))return reply({results:[{...report,
+        places:[{name:'크림라벨',image_data_url:'data:image/jpeg;base64,QUFB'}],map_locations:[]}]});
+      throw Error('unexpected request');
+    };
+    const response=res();await handler(req('PATCH',{url:post}),response);
+    assert.equal(response.code,200);
+    assert.equal(response.body.updated,1);
+    assert.equal(response.body.item.cover_data_url,previous.cover_data_url);
+  }finally{global.fetch=oldFetch;restore();}
+});
+
 test('POST authenticates, analyzes on the server and upserts a bounded mixed record', async () => {
   const restore = configure(), oldFetch = global.fetch, calls = [];
   try {

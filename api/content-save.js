@@ -227,6 +227,50 @@ async function existingContent(config, userId, sourceUrl, fetcher = fetch, optio
   return items[0];
 }
 
+function mergePlaceImages(existing, extracted) {
+  const key = value => typeof value === 'string'
+    ? value.normalize('NFKC').toLocaleLowerCase().replace(/[\s·._-]+/g, '') : '';
+  const images = new Map();
+  for (const row of [...(extracted.map_locations || []), ...(extracted.places || [])]) {
+    const name = key(row?.name);
+    if (name && row.image_data_url && !images.has(name)) images.set(name, row.image_data_url);
+  }
+  const mapLocations = (existing.map_locations || []).map(row => ({...row}));
+  const places = (existing.places || []).map(row => ({...row}));
+  const mappedNames = new Set(mapLocations.map(row => key(row.name)));
+  let total = [...mapLocations, ...places].reduce((sum, row) => sum + (row.image_data_url?.length || 0), 0);
+  let updated = 0;
+  const fill = row => {
+    const image = images.get(key(row.name));
+    if (!image || row.image_data_url || total + image.length > MAX_MAP_IMAGE_TOTAL) return;
+    row.image_data_url = image;
+    total += image.length;
+    updated++;
+  };
+  mapLocations.forEach(fill);
+  places.filter(row => !mappedNames.has(key(row.name))).forEach(fill);
+  return {places, mapLocations, updated};
+}
+
+async function updatePlaceImages(config, existing, merged, fetcher = fetch) {
+  const url = new URL('/rest/v1/pinmap_saved_content', config.origin);
+  url.searchParams.set('id', `eq.${existing.id}`);
+  url.searchParams.set('user_id', `eq.${existing.user_id}`);
+  url.searchParams.set('source_url', `eq.${existing.source_url}`);
+  if (existing.updated_at) url.searchParams.set('updated_at', `eq.${existing.updated_at}`);
+  url.searchParams.set('select', SELECT);
+  const response = await fetcher(url, {
+    method: 'PATCH',
+    headers: dataHeaders(config, {'Content-Type':'application/json', Prefer:'return=representation'}),
+    body: JSON.stringify({places:merged.places, map_locations:merged.mapLocations}),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw Error('storage_unavailable');
+  const rows = await limitedJson(response);
+  if (!Array.isArray(rows) || rows.length > 1) throw Error('invalid_storage_response');
+  return rows[0] || null;
+}
+
 async function upsertContent(config, row, fetcher = fetch) {
   try {
     if (row.content_kind === 'unknown' && row.status === 'extracted') {
@@ -323,15 +367,15 @@ module.exports = async function contentSave(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Vary', 'Authorization');
-  if (!['POST', 'GET', 'DELETE'].includes(req.method)) {
-    res.setHeader('Allow', 'GET, POST, DELETE');
+  if (!['POST', 'GET', 'DELETE', 'PATCH'].includes(req.method)) {
+    res.setHeader('Allow', 'GET, POST, DELETE, PATCH');
     return res.status(405).json({ error: 'method_not_allowed' });
   }
   const config = supabaseConfig();
   const storage = storageConfig(config);
   if (!storage) return res.status(503).json({ error: 'content_storage_not_configured' });
   let payload, query;
-  if (req.method === 'POST' || req.method === 'DELETE') {
+  if (req.method === 'POST' || req.method === 'DELETE' || req.method === 'PATCH') {
     const declared = Number(req.headers?.['content-length'] || 0);
     let bytes;
     try { bytes = Buffer.byteLength(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {})); }
@@ -352,7 +396,7 @@ module.exports = async function contentSave(req, res) {
         payload = {url:'pinmap://capture/' + (body.capture_id || randomUUID()),
           image_data_url:body.capture_image,content_types:['place','event']};
       } else if (req.method === 'DELETE' && CAPTURE_URL.test(body.url)) payload = {url:body.url};
-      else payload = extractionRequest(body, ['place', 'event']);
+      else payload = extractionRequest(body, req.method === 'PATCH' ? ['place'] : ['place', 'event']);
     } catch { return res.status(400).json({ error: 'invalid_request' }); }
   } else {
     query = listQuery(req);
@@ -372,6 +416,37 @@ module.exports = async function contentSave(req, res) {
     const removed = await deleteContent(storage, auth.userId, payload.url);
     return res.status(removed.status).json(removed.status === 200
       ? { deleted: removed.deleted } : { error: removed.error });
+  }
+  if (req.method === 'PATCH') {
+    let previous;
+    try { previous = await existingContent(storage, auth.userId, payload.url, fetch, true); }
+    catch { return res.status(503).json({error:'storage_unavailable'}); }
+    if (!previous) return res.status(404).json({error:'saved_content_not_found'});
+    if (!extractorConfig()) return res.status(503).json({error:'content_extraction_not_configured'});
+    let reservation;
+    try { reservation = await Billing.reserve(auth.userId); }
+    catch(error) { return res.status(error.status||503).json({error:error.status?error.message:'billing_unavailable'}); }
+    let forwarded;
+    try { forwarded = await forwardExtraction(payload, {timeoutMs:245000}); }
+    catch { await Billing.finish(reservation,false); return res.status(503).json({error:'extractor_unavailable'}); }
+    const result = forwarded.status === 200 && forwarded.body.results?.length === 1
+      ? forwarded.body.results[0] : null;
+    const extracted = result && sanitizeReport(result, payload.url, auth.userId);
+    if (!extracted || !['extracted','needs_review'].includes(extracted.status)) {
+      await Billing.finish(reservation,false);
+      return res.status(503).json({error:'place_images_unavailable'});
+    }
+    const merged = mergePlaceImages(previous, extracted);
+    if (!merged.updated) {
+      await Billing.finish(reservation,false);
+      return res.status(200).json({item:previous,updated:0});
+    }
+    let saved;
+    try { saved = await updatePlaceImages(storage, previous, merged); }
+    catch { await Billing.finish(reservation,false); return res.status(503).json({error:'storage_unavailable'}); }
+    await Billing.finish(reservation,!!saved);
+    return res.status(saved?200:409).json(saved
+      ? {item:saved,updated:merged.updated} : {error:'saved_content_changed'});
   }
   if (!await storageReady(storage, auth.userId)) {
     return res.status(503).json({ error: 'storage_unavailable' });
@@ -415,3 +490,5 @@ module.exports.upsertContent = upsertContent;
 module.exports.listContent = listContent;
 module.exports.deleteContent = deleteContent;
 module.exports.storageReady = storageReady;
+module.exports.mergePlaceImages = mergePlaceImages;
+module.exports.updatePlaceImages = updatePlaceImages;

@@ -82,6 +82,61 @@ async function forwardExtraction(payload, { env = process.env, fetcher = fetch, 
   }
 }
 
+async function readExtractionStream(response, onProgress = () => {}) {
+  if (!response.body || typeof response.body[Symbol.asyncIterator] !== 'function')
+    throw new Error('invalid_extractor_stream');
+  const decoder = new TextDecoder();
+  let bytes = 0, pending = '', result = null, lastCompleted = 0;
+  const accept = line => {
+    if (!line) return;
+    const event = JSON.parse(line);
+    if (result) throw new Error('invalid_extractor_event');
+    if (event?.type === 'progress') {
+      if (!Number.isInteger(event.completed) || event.completed < lastCompleted || event.completed > 8 ||
+          event.total !== 8 || typeof event.stage !== 'string' || event.stage.length > 100)
+        throw new Error('invalid_extractor_progress');
+      lastCompleted = event.completed;
+      onProgress({completed:event.completed,total:8,stage:event.stage});
+    } else if (event?.type === 'result' && !result && Array.isArray(event.data?.results)) {
+      result = event.data;
+    } else if (event?.type === 'error') {
+      throw new Error('extractor_stream_error');
+    } else throw new Error('invalid_extractor_event');
+  };
+  for await (const chunk of response.body) {
+    bytes += chunk.length;
+    if (bytes > MAX_EXTRACTOR_RESPONSE_BYTES) throw new Error('response_too_large');
+    pending += decoder.decode(chunk, {stream:true});
+    let newline;
+    while ((newline = pending.indexOf('\n')) !== -1) {
+      accept(pending.slice(0, newline));
+      pending = pending.slice(newline + 1);
+    }
+  }
+  pending += decoder.decode();
+  if (pending.trim()) accept(pending.trim());
+  if (!result) throw new Error('missing_extractor_result');
+  return result;
+}
+
+async function forwardExtractionStream(payload, {env = process.env, fetcher = fetch,
+  timeoutMs = 270000, onProgress = () => {}} = {}) {
+  const config = extractorConfig(env);
+  if (!config) return {status:503, body:{error:'extractor_not_configured'}};
+  try {
+    const response = await fetcher(new URL('/extract-link-stream', config.target), {
+      method:'POST', headers:{'Content-Type':'application/json', Authorization:`Bearer ${config.token}`},
+      body:JSON.stringify(payload), signal:AbortSignal.timeout(timeoutMs)
+    });
+    if (response.status === 404) return forwardExtraction(payload, {env,fetcher,timeoutMs});
+    if (!response.ok) return {status:502, body:{error:'extractor_rejected',upstream_status:response.status}};
+    return {status:200,body:await readExtractionStream(response,onProgress)};
+  } catch (error) {
+    return {status:error?.name === 'TimeoutError' ? 504 : 502,
+      body:{error:error?.name === 'TimeoutError' ? 'extractor_timeout' : 'extractor_unavailable'}};
+  }
+}
+
 module.exports = async function placeExtract(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -107,3 +162,5 @@ module.exports.contentTypes = contentTypes;
 module.exports.extractionRequest = extractionRequest;
 module.exports.extractorConfig = extractorConfig;
 module.exports.forwardExtraction = forwardExtraction;
+module.exports.forwardExtractionStream = forwardExtractionStream;
+module.exports.readExtractionStream = readExtractionStream;

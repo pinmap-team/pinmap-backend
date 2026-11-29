@@ -20,6 +20,8 @@
 
 ## 요청 흐름
 
+로그인한 링크 저장 요청은 `Accept: application/x-ndjson`을 보내면 단계별 진행 이벤트를 받습니다. 분석 서버의 `POST /extract-link-stream`은 기존 `/extract-link`와 같은 인증·입력 검사를 사용하고, 완료된 단계마다 `{ "type": "progress", "completed": 1, "total": 8, "stage": "..." }` 한 줄을 즉시 전송합니다. 마지막 줄은 `{ "type": "result", "data": { "results": [...] } }`입니다. 저장 API는 저장 준비와 계정 저장을 포함한 총 10단계로 다시 전송합니다. 중단되거나 실패하면 `type: "error"`를 전송하며, 기존 JSON 요청은 그대로 동작합니다. 단계 비율은 작업 완료 단계를 나타내며 예상 소요 시간은 아닙니다.
+
 ### OpenAI 분석 제공자
 
 Cloud Run의 `pinmap-place-extract-test` 서비스에 `OPENAI_API_KEY`를 서버 전용 환경변수로 등록한 뒤 `MULTIUSER_AI_PROVIDER=openai`로 전환한다. `PINMAP_PLACE_AI_MODEL`을 지정하지 않으면 `gpt-4.1-mini`를 사용한다. 장소·일정·콘텐츠 설명, 장소 사진 매칭, 분류와 불확실한 지도 후보 검증은 선택한 제공자의 코드 경로를 사용한다. Gemini 경로는 유지한다. 다시 사용하려면 `MULTIUSER_AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `MULTIUSER_MODEL`만 설정하면 된다. 전환 전에 실제 키로 분석 요청을 확인하고, 오류가 나면 제공자 설정을 이전 값으로 되돌린다. 키를 웹 앱, Vercel 브라우저 환경변수, Git에 넣지 않는다.

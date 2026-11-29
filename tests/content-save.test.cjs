@@ -29,6 +29,16 @@ function res() {
     status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
 }
 
+function streamingRes() {
+  return {code:200,headers:{},chunks:[],ended:false,
+    setHeader(name,value){this.headers[name]=value;return this;},
+    flushHeaders(){this.flushed=true;},
+    write(value){this.chunks.push(value);return true;},
+    end(){this.ended=true;return this;},
+    status(code){this.code=code;return this;},
+    json(body){this.body=body;return this;}};
+}
+
 function req(method = 'POST', body = {url: post}, headers = {}) {
   return { method, body, headers: {authorization: `Bearer ${token}`, ...headers} };
 }
@@ -149,6 +159,44 @@ test('POST authenticates, analyzes on the server and upserts a bounded mixed rec
     assert.deepEqual(JSON.parse(calls[2].options.body),{url:post,content_types:['place','event']});
     assert.equal(response.headers['Cache-Control'],'no-store');
   } finally {global.fetch=oldFetch;restore();}
+});
+
+test('POST streams completed extraction stages before the saved result',async()=>{
+  const restore=configure(),oldFetch=global.fetch;
+  let upstream;
+  try {
+    const encoder=new TextEncoder();
+    const body=new ReadableStream({start(controller){upstream=controller;}});
+    global.fetch=async(url,options={})=>{
+      const target=String(url);
+      if(target.endsWith('/auth/v1/user'))return reply(user);
+      if(target.includes('/pinmap_saved_content')&&target.includes('limit=0'))return reply([]);
+      if(target.endsWith('/extract-link-stream'))return new Response(body,{headers:{'Content-Type':'application/x-ndjson'}});
+      if(target.includes('/pinmap_saved_content')&&options.method==='POST'){
+        const row=JSON.parse(options.body);
+        return reply([{...row,id:'saved-stream'}],201);
+      }
+      throw Error(`unexpected ${target}`);
+    };
+    const response=streamingRes();
+    const running=handler(req('POST',{url:post},{accept:'application/x-ndjson'}),response);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(response.flushed,true);
+    assert.deepEqual(response.chunks.map(line=>JSON.parse(line).completed),[1]);
+    const write=event=>upstream.enqueue(encoder.encode(JSON.stringify(event)+'\n'));
+    write({type:'progress',completed:1,total:8,stage:'게시물 정보 수집 완료'});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(response.chunks.map(line=>JSON.parse(line).completed),[1,2]);
+    write({type:'progress',completed:8,total:8,stage:'게시물 분석 결과 정리 완료'});
+    write({type:'result',data:{results:[report]}});
+    upstream.close();
+    await running;
+    const events=response.chunks.map(line=>JSON.parse(line));
+    assert.deepEqual(events.filter(event=>event.type==='progress').map(event=>event.completed),[1,2,9,10]);
+    assert.equal(events.at(-1).type,'result');
+    assert.equal(events.at(-1).data.item.id,'saved-stream');
+    assert.equal(response.ended,true);
+  }finally{try{upstream?.close();}catch{}global.fetch=oldFetch;restore();}
 });
 
 test('GET reads only the verified account with a small page size', async () => {

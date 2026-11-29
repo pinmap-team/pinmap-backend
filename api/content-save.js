@@ -1,5 +1,6 @@
 const Billing = require('../lib/billing');
-const { extractionRequest, extractorConfig, forwardExtraction, instagramLink } = require('./place-extract');
+const { extractionRequest, extractorConfig, forwardExtraction, forwardExtractionStream,
+  instagramLink } = require('./place-extract');
 const { getKey } = require('../config/keys.cjs');
 const { supabaseConfig, bearerToken, authenticatedUser } = require('./content-extract');
 const { randomUUID } = require('node:crypto');
@@ -455,10 +456,27 @@ module.exports = async function contentSave(req, res) {
   let reservation;
   try { reservation=await Billing.reserve(auth.userId); }
   catch(error){return res.status(error.status||503).json({error:error.status?error.message:'billing_unavailable'});}
+  const stream = !payload.image_data_url && req.headers?.accept?.includes('application/x-ndjson');
+  const send = event => {
+    if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(event) + '\n');
+  };
+  if (stream) {
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    send({type:'progress',completed:1,total:10,stage:'분석 요청 준비 완료'});
+  }
   let forwarded;
-  try { forwarded = await forwardExtraction(payload, { timeoutMs: 245000,
-    path: payload.image_data_url ? '/extract-capture' : '/extract-link' }); }
-  catch {await Billing.finish(reservation,false);return res.status(503).json({error:'extractor_unavailable'});}
+  try {
+    forwarded = stream ? await forwardExtractionStream(payload, {timeoutMs:245000,
+      onProgress: event => send({type:'progress',completed:event.completed+1,total:10,stage:event.stage})})
+      : await forwardExtraction(payload, {timeoutMs:245000,
+        path:payload.image_data_url ? '/extract-capture' : '/extract-link'});
+  } catch {
+    await Billing.finish(reservation,false);
+    if (stream) {send({type:'error',status:503,error:'extractor_unavailable'});return res.end();}
+    return res.status(503).json({error:'extractor_unavailable'});
+  }
 
   const result = forwarded.status === 200 && Array.isArray(forwarded.body.results) &&
     forwarded.body.results.length === 1 ? forwarded.body.results[0] : null;
@@ -478,9 +496,18 @@ module.exports = async function contentSave(req, res) {
   }
   const saved = await upsertContent(storage, row);
   await Billing.finish(reservation, saved.status===200 && ['extracted','needs_review'].includes(row.status) && !!row.ai_summary);
-  if (saved.status !== 200) return res.status(saved.status).json({ error: saved.error });
-  return res.status(200).json({ item: saved.item, analysis_status: row.status,
-    analysis_notes: row.extraction_notes, warnings: row.media_warnings });
+  if (saved.status !== 200) {
+    if (stream) {send({type:'error',status:saved.status,error:saved.error});return res.end();}
+    return res.status(saved.status).json({ error: saved.error });
+  }
+  const body = {item:saved.item,analysis_status:row.status,
+    analysis_notes:row.extraction_notes,warnings:row.media_warnings};
+  if (stream) {
+    send({type:'progress',completed:10,total:10,stage:'계정에 저장 완료'});
+    send({type:'result',data:body});
+    return res.end();
+  }
+  return res.status(200).json(body);
 };
 
 module.exports.sanitizeReport = sanitizeReport;

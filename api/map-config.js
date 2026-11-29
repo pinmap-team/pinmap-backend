@@ -1,8 +1,10 @@
 // Browser map credentials are public identifiers. Keep server-only map secrets out of this response.
 const { getKey } = require('../config/keys.cjs');
+const walkingRoute = require('../lib/walking-route.cjs');
 module.exports = function mapConfig(req, res) {
+  if (req.method === 'POST' && req.body?.action === 'walking_route') return walkingRoute(req, res);
   if (req.method !== 'GET') {
-    res.setHeader('Allow', 'GET');
+    res.setHeader('Allow', 'GET, POST');
     return res.status(405).json({ error: 'method_not_allowed' });
   }
   res.setHeader('Cache-Control', 'no-store');

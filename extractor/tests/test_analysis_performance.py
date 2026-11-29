@@ -133,6 +133,27 @@ class AnalysisPerformanceTests(unittest.TestCase):
             self.assertEqual(result['map_locations'][0]['image_source_file'], frame.name)
             self.assertTrue(result['map_locations'][0]['image_data_url'].startswith('data:image/jpeg;base64,'))
 
+    def test_unlocated_place_uses_its_own_carousel_scene(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'link-slide-01.jpg').write_bytes(b'first')
+            (root / 'link-slide-02.jpg').write_bytes(b'second')
+            result = {'places': [{'name': '첫 카페', 'coordinates': None},
+                                 {'name': '둘째 카페', 'coordinates': None}], 'map_locations': []}
+            rows = [{'source_file': 'link-slide-01.jpg', 'time_seconds': None, 'lines': ['첫 카페']},
+                    {'source_file': 'link-slide-02.jpg', 'time_seconds': None, 'lines': ['둘째 카페']}]
+            def convert(command, **_kwargs):
+                Path(command[-1]).write_bytes(command[command.index('-i') + 1].encode())
+                return SimpleNamespace(returncode=0)
+            with patch('place_server.ffmpeg_bin', return_value='ffmpeg'), \
+                 patch('place_server.subprocess.run', side_effect=convert), \
+                 patch('place_server.ai_match_location_images') as ai:
+                attach_location_images(result, root, ocr_rows=rows)
+            ai.assert_not_called()
+            self.assertEqual([place['image_source_file'] for place in result['places']],
+                             ['link-slide-01.jpg', 'link-slide-02.jpg'])
+            self.assertNotEqual(result['places'][0]['image_data_url'], result['places'][1]['image_data_url'])
+
     def test_unidentified_video_scene_keeps_post_cover_fallback_available(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

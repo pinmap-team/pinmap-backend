@@ -1724,7 +1724,11 @@ def attach_location_images(result, media_dir, ocr_rows=None):
     ffmpeg = ffmpeg_bin()
     if not ffmpeg:
         return
+    # Keep photos for places without verified coordinates too. They appear in
+    # the post detail even though they cannot be placed on the map.
     locations = result.get('map_locations', [])[:32]
+    locations += [place for place in result.get('places', [])
+                  if not valid_world_point(place.get('coordinates'))][:max(0, 32 - len(locations))]
     image_files = sorted(p for p in media_dir.glob('link-slide-*') if p.is_file() and p.suffix.lower() in IMAGE_EXT)[:24]
     slide_names = {p.name for p in image_files}
     if image_files and any((loc.get('evidence') or {}).get('file') not in slide_names for loc in locations) and (ocr_rows is not None or shutil.which('tesseract')):
@@ -1903,7 +1907,7 @@ def extract_link(url, ignore_caption=False, content_types=None):
             result['status'] = 'needs_media_or_ai'
         media_dir = media_root / observed['post_id']
         with measure_stage(context, 'place_images'):
-            if result.get('map_locations') and media_dir.is_dir():
+            if (result.get('map_locations') or result.get('places')) and media_dir.is_dir():
                 with track_ai_cache(context.setdefault('counts', {})):
                     # Keep the caption fast path's OCR skip. The visual matcher
                     # can pair carousel slides without re-reading all text.
@@ -1966,7 +1970,7 @@ def extract_capture(request):
                 raise ValueError('캡처 이미지 크기를 확인해 주세요.')
         result = extract_one({'post_id': post_id, 'source_url': url, 'caption': ''},
                              media_root, content_types=('place', 'event'), analysis_context=context)
-        if result.get('map_locations'):
+        if result.get('map_locations') or result.get('places'):
             with track_ai_cache(context.setdefault('counts', {})):
                 attach_location_images(result, folder, ocr_rows=context.get('ocr_rows'))
         if ffmpeg:

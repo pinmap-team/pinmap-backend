@@ -106,7 +106,8 @@ function sanitizeReport(report, sourceUrl, userId) {
   if (rawEvents.length > 40) warnings.push(warning('events_truncated', '행사는 최대 40개까지 저장했습니다.'));
   if (rawLocations.length > 40) warnings.push(warning('map_locations_truncated', '지도 위치는 최대 40곳까지 저장했습니다.'));
 
-  const places = rawPlaces.slice(0, 40).filter(place => place && typeof place === 'object')
+  const placeRows = rawPlaces.slice(0, 40).filter(place => place && typeof place === 'object');
+  const places = placeRows
     .map(place => ({ name: optionalText(place.name, 120), address: optionalText(place.address, 240),
       area_hint: optionalText(place.area_hint, 100), source: optionalText(place.source, 40),
       coordinates: coordinates(place.coordinates), needs_review: place.needs_review !== false,
@@ -152,6 +153,17 @@ function sanitizeReport(report, sourceUrl, userId) {
         selection: optionalText(location.selection, 60), needs_review: location.needs_review !== false,
         image_data_url: image }];
     });
+
+  // An extracted place can have a verified scene even when it has no map pin.
+  // Share the same image budget with mapped places to bound saved records.
+  placeRows.forEach((place, index) => {
+    if (!place.image_data_url) return;
+    const candidate = imageData(place.image_data_url, MAX_MAP_IMAGE_LENGTH);
+    if (candidate && mapImageTotal + candidate.length <= MAX_MAP_IMAGE_TOTAL) {
+      places[index].image_data_url = candidate;
+      mapImageTotal += candidate.length;
+    } else warnings.push(warning('place_image_omitted', '장소 사진 용량 제한으로 썸네일을 저장하지 못했습니다.', place.name));
+  });
 
   const cover = imageData(report.cover_data_url, MAX_IMAGE_LENGTH);
   if (report.cover_data_url && !cover) warnings.push(warning('cover_omitted', '대표 이미지 용량 또는 형식 제한으로 저장하지 못했습니다.'));

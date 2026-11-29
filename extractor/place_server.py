@@ -1642,8 +1642,9 @@ def ai_match_location_images(locations, image_files, ffmpeg):
     names = [loc.get('name') for loc in locations if len(normalized_place_name(loc.get('name'))) >= 2]
     if not names:
         return {}
-    parts = [{'text': ('각 이미지에 실제로 표시된 장소 이름만 다음 목록에서 찾아 이미지 파일 이름에 연결하세요. '
-                       '이름이 보이지 않거나 불확실하면 결과에서 제외하세요. 이미지 순서만으로 추정하지 마세요. '
+    parts = [{'text': ('각 이미지에서 다음 목록의 장소를 명확히 확인할 수 있을 때만 이미지 파일 이름에 연결하세요. '
+                       '간판, 장소 이름, 고유한 외관이나 명확한 장소 단서가 근거가 될 수 있습니다. '
+                       '일반적인 실내 모습이나 이미지 순서만으로 추정하지 말고 불확실하면 결과에서 제외하세요. '
                        '장소 이름은 목록과 정확히 같아야 하고 파일 이름은 제공된 이름만 사용하세요. '
                        + json.dumps(names, ensure_ascii=False))}]
     with tempfile.TemporaryDirectory(prefix='pinmap-match-images-') as temp:
@@ -1774,7 +1775,21 @@ def attach_location_images(result, media_dir, ocr_rows=None):
                 location['image_match_file'] = matches[0]
     unmatched = [loc for loc in locations if (loc.get('evidence') or {}).get('file') not in slide_names and not loc.get('image_match_file')]
     if unmatched:
-        matches = ai_match_location_images(unmatched, image_files, ffmpeg)
+        # Caption-derived places have no visual evidence yet. Sample the video
+        # across its full duration so a clearly identifiable scene can become
+        # the place cover. Browser-captured frames are used when no video file
+        # was downloadable. The post cover remains the UI fallback otherwise.
+        videos = sorted(p for p in media_dir.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT)
+        captured = sorted(p for p in media_dir.glob('video-frame-*') if p.is_file() and p.suffix.lower() in IMAGE_EXT)
+        candidates = []
+        if videos:
+            sampled, _ = prepare_images(videos[:2], media_dir, max_video_frames=12, frame_interval_seconds=2)
+            candidates = [Path(frame['path']) for frame in sampled if frame.get('kind') == 'video_frame']
+        elif captured:
+            candidates = captured
+        if len(candidates) > 12:
+            candidates = [candidates[round(i * (len(candidates) - 1) / 11)] for i in range(12)]
+        matches = ai_match_location_images(unmatched, image_files + candidates, ffmpeg)
         for location in unmatched:
             location['image_match_file'] = matches.get(normalized_place_name(location.get('name')))
     total_encoded = 0
@@ -1783,7 +1798,8 @@ def attach_location_images(result, media_dir, ocr_rows=None):
     with tempfile.TemporaryDirectory(prefix='pinmap-place-images-') as temp:
         for index, location in enumerate(locations):
             evidence = location.get('evidence') or {}
-            filename = evidence.get('file') if evidence.get('file') in slide_names else location.get('image_match_file') or evidence.get('file')
+            visual_evidence = evidence.get('file') if evidence.get('kind') in ('image', 'video_frame') else None
+            filename = visual_evidence if visual_evidence in slide_names else location.get('image_match_file') or visual_evidence
             if not isinstance(filename, str) or not filename or Path(filename).name != filename:
                 continue
             media = media_dir / filename

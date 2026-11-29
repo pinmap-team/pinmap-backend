@@ -52,6 +52,19 @@ const report = {
     evidence:{quote:'raw long OCR'}}]
 };
 
+test('unlocated places retain distinct scene covers within the shared image budget', () => {
+  const images=['data:image/jpeg;base64,QUFB','data:image/jpeg;base64,QkJC'];
+  const row=handler.sanitizeReport({...report,places:[
+    {name:'첫 카페',image_data_url:images[0]},
+    {name:'둘째 카페',image_data_url:images[1]}
+  ],map_locations:[]},post,userId);
+  assert.deepEqual(row.places.map(place=>place.image_data_url),images);
+  assert.equal(row.map_locations.length,0);
+  const invalid=handler.sanitizeReport({...report,places:[{name:'잘못된 이미지',image_data_url:'javascript:alert(1)'}],map_locations:[]},post,userId);
+  assert.equal(invalid.places[0].image_data_url,undefined);
+  assert(invalid.media_warnings.some(warning=>warning.code==='place_image_omitted'));
+});
+
 test('POST authenticates, analyzes on the server and upserts a bounded mixed record', async () => {
   const restore = configure(), oldFetch = global.fetch, calls = [];
   try {

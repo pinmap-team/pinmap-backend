@@ -38,6 +38,7 @@ try{
     const page=collector.context.pages()[0];
     let snapshot=await page.evaluate(readPublicDocument);
     const metaAuthor=(snapshot.meta?.['og:description']||'').match(/\s-\s([A-Za-z0-9._]+)\s-/)?.[1];
+    report.media_format=item.fields?.media_format|| (snapshot.carousel?'carousel':snapshot.video?'video':'image');
     report.author_username=snapshot.author?.username||metaAuthor||null;
     const profileUrl=snapshot.author?.profile_image_url;
     if(profileUrl && report.author_username){

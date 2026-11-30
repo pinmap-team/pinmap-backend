@@ -174,6 +174,8 @@ def collect_photos(url, media_root, fetcher=None, downloader=None):
     report = {'post_id': 'ig_' + code, 'source_url': url, 'status': 'collected',
               'caption': caption, 'author_username': username, 'author_profile_data_url': profile_data,
               'media_files': [], 'notes': [], 'collection_method': 'scrapling_http',
+              'media_format': 'carousel' if len(children)>1 else 'image',
+              'expected_image_count': len(children),
               'collection_seconds': round(time.monotonic() - started, 3)}
     # Commit only complete image sets, leaving browser fallback free of partial files.
     Path(media_root).mkdir(parents=True, exist_ok=True)

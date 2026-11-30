@@ -1966,7 +1966,11 @@ def extract_gallery(request):
     with tempfile.TemporaryDirectory(prefix='pinmap-gallery-refresh-') as temp:
         root = Path(temp) / 'media'
         observed = collect_link(url, 'media', root, Path(temp) / 'browser')
-        result = {'source_url': url, 'status': 'collection_failed', 'gallery_images': [], 'notes': []}
+        result = {'source_url': url, 'status': 'collection_failed', 'gallery_images': [], 'notes': [],
+                  'collection_status': observed.get('status', 'unavailable'),
+                  'gallery_audit': {'method': observed.get('collection_method', 'browser'),
+                                    'media_format': observed.get('media_format'),
+                                    'expected_image_count': observed.get('expected_image_count')}}
         if observed.get('status') == 'collected' and re.fullmatch(r'ig_[A-Za-z0-9_-]+', observed.get('post_id', '')):
             result['status'] = 'extracted'
             attach_post_gallery(result, root / observed['post_id'], ffmpeg_bin())

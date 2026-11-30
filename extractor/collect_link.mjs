@@ -11,7 +11,7 @@ const exec = promisify(execFile);
 const root = path.dirname(fileURLToPath(import.meta.url));
 const target = canonicalPost(process.argv[2]);
 const mode = process.argv[3] || 'caption';
-if(!['caption','media'].includes(mode)) throw Error('mode must be caption or media');
+if(!['caption','media','gallery'].includes(mode)) throw Error('mode must be caption, media or gallery');
 // The HTTP server supplies a private directory for each extraction request.
 // Keep the old default for standalone local collection commands.
 const mediaRoot = process.env.PINMAP_MEDIA_ROOT || path.join(root,'data','media');
@@ -78,7 +78,7 @@ try{
         }
       }catch{report.notes.push('콘텐츠 대표 이미지를 가져오지 못했습니다.');}
     }
-    if(mode==='media'){
+    if(mode==='media'||mode==='gallery'){
       await fs.mkdir(folder,{recursive:true,mode:0o700});
       if(target.kind!=='reel'){
         previousSlides=(await fs.readdir(folder)).filter(name=>/^link-slide-\d+\.jpg$/i.test(name));
@@ -90,7 +90,7 @@ try{
       for(const name of await fs.readdir(folder)){
         if(/^video-frame-\d+(?:ms|s)\.(?:jpe?g|png)$/i.test(name)||/^link-slide-\d+\.jpg$/i.test(name)||/^link-[A-Za-z0-9_-]+\.(?:mp4|mov|webm|info\.json)$/i.test(name))await fs.unlink(path.join(folder,name));
       }
-      if(target.kind==='reel'||snapshot.video){
+      if(mode==='media'&&(target.kind==='reel'||snapshot.video)){
         const downloader=process.env.PINMAP_YT_DLP_BIN || path.join(root,'.venv','bin','yt-dlp');
         try{
           await exec(downloader,['--ignore-config','--retries','0','--socket-timeout','20','--max-filesize','150M',...(process.env.PINMAP_YT_DLP_COOKIES?['--cookies-from-browser',process.env.PINMAP_YT_DLP_COOKIES]:[]),'--write-info-json','-o',path.join(folder,'link-%(id)s.%(ext)s'),target.url],{timeout:180000,maxBuffer:1024*1024});

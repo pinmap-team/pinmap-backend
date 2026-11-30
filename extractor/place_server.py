@@ -1965,7 +1965,7 @@ def extract_gallery(request):
     url = canonical_link(request.get('url', ''))
     with tempfile.TemporaryDirectory(prefix='pinmap-gallery-refresh-') as temp:
         root = Path(temp) / 'media'
-        observed = collect_link(url, 'media', root, Path(temp) / 'browser')
+        observed = collect_link(url, 'gallery', root, Path(temp) / 'browser')
         result = {'source_url': url, 'status': 'collection_failed', 'gallery_images': [], 'notes': [],
                   'collection_status': observed.get('status', 'unavailable'),
                   'gallery_audit': {'method': observed.get('collection_method', 'browser'),

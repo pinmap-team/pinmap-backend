@@ -107,7 +107,7 @@ def fetch_page(url):
     return Fetcher.get(url, timeout=8, retries=0)
 
 
-def collect_photos(url, media_root, fetcher=None, downloader=None):
+def collect_photos(url, media_root, fetcher=None, downloader=None, photos_only=False):
     """One request-local cache serves both caption and media calls. No shared user state."""
     fetcher = fetcher or fetch_page
     match = re.fullmatch(r'https://www\.instagram\.com/(p|reel|tv)/([A-Za-z0-9_-]+)/', url)
@@ -121,7 +121,7 @@ def collect_photos(url, media_root, fetcher=None, downloader=None):
     try:
         report = json.loads(cache.read_text())
         names = report.get('media_files', [])
-        if (report.get('source_url') == url and names and
+        if (report.get('source_url') == url and names and (photos_only or not report.get('photos_only')) and
                 all(isinstance(n, str) and Path(n).name == n and (folder / n).is_file()
                     and (folder / n).stat().st_size > 0 for n in names)):
             return report
@@ -148,12 +148,14 @@ def collect_photos(url, media_root, fetcher=None, downloader=None):
         raise FastCollectionUnavailable('incomplete_carousel')
     if any(not isinstance(child, dict) or child.get('media_type') not in (1, 2) for child in children):
         raise FastCollectionUnavailable('unsupported_media')
-    if any(child.get('media_type') == 2 for child in children):
+    has_video = any(child.get('media_type') == 2 for child in children)
+    photo_children = [child for child in children if child.get('media_type') == 1]
+    if has_video and (not photos_only or not photo_children):
         raise FastCollectionUnavailable('video_uses_browser', {
             'media_format': 'mixed_carousel' if len(children) > 1 else 'video',
-            'expected_image_count': sum(isinstance(child, dict) and child.get('media_type') == 1 for child in children),
+            'expected_image_count': len(photo_children),
             'expected_media_count': len(children)})
-    urls = [choose_image(child) for child in children]
+    urls = [choose_image(child) for child in photo_children]
     caption_value = post.get('caption')
     if caption_value is not None and not isinstance(caption_value, dict):
         raise FastCollectionUnavailable('invalid_caption')
@@ -181,8 +183,9 @@ def collect_photos(url, media_root, fetcher=None, downloader=None):
     report = {'post_id': 'ig_' + code, 'source_url': url, 'status': 'collected',
               'caption': caption, 'author_username': username, 'author_profile_data_url': profile_data,
               'media_files': [], 'notes': [], 'collection_method': 'scrapling_http',
-              'media_format': 'carousel' if len(children)>1 else 'image',
-              'expected_image_count': len(children),
+              'media_format': 'mixed_carousel' if has_video else 'carousel' if len(children)>1 else 'image',
+              'expected_image_count': len(photo_children), 'expected_media_count': len(children),
+              'photos_only': photos_only and has_video,
               'collection_seconds': round(time.monotonic() - started, 3)}
     # Commit only complete image sets, leaving browser fallback free of partial files.
     Path(media_root).mkdir(parents=True, exist_ok=True)

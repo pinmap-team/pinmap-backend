@@ -110,3 +110,21 @@ class VideoMetadataTests(unittest.TestCase):
                     fast.collect_photos(URL,root,fetcher=lambda _,children=children:page(post(carousel_media=children)))
                 self.assertEqual(caught.exception.metadata['media_format'],kind)
                 self.assertEqual(caught.exception.metadata['expected_image_count'],count)
+
+class MixedGalleryTests(unittest.TestCase):
+    def test_photo_only_mode_collects_all_real_images_from_mixed_post(self):
+        second={**PHOTO,'image_versions2':{'candidates':[{'url':'https://scontent.cdninstagram.com/second.jpg','width':1080}]}}
+        video={**PHOTO,'media_type':2}
+        with tempfile.TemporaryDirectory() as root:
+            links=[]
+            def download(link):
+                links.append(link)
+                return link.encode(),'.webp','image/webp'
+            report=fast.collect_photos(URL,root,photos_only=True,fetcher=lambda _:page(post(carousel_media=[PHOTO,video,second],carousel_media_count=3)),downloader=download)
+            self.assertEqual(report['expected_image_count'],2)
+            self.assertEqual(report['expected_media_count'],3)
+            self.assertEqual(report['media_format'],'mixed_carousel')
+            self.assertEqual(len(links),2)
+            self.assertEqual(report['media_files'],['link-cover.webp','link-slide-01.webp','link-slide-02.webp'])
+            with self.assertRaises(fast.FastCollectionUnavailable):
+                fast.collect_photos(URL,root,fetcher=lambda _:page(post(carousel_media=[video])))

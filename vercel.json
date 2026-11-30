@@ -20,10 +20,20 @@
       "maxDuration": 300
     },
     "api/content-photo.js": {
-      "maxDuration": 60
+      "maxDuration": 240
     },
     "api/photo-backfill.js": {
-      "maxDuration": 120
+      "maxDuration": 240
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/content-gallery",
+      "destination": "/api/content-photo?gallery=1"
+    },
+    {
+      "source": "/api/gallery-backfill",
+      "destination": "/api/photo-backfill?gallery=1"
+    }
+  ]
 }

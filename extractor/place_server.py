@@ -1960,6 +1960,19 @@ def extract_link(url, ignore_caption=False, content_types=None, progress=None):
                 'input': 'instagram_link', 'results': [result]}
 
 
+def extract_gallery(request):
+    """Collect original post photos only, without AI, OCR, geocoding or billing."""
+    url = canonical_link(request.get('url', ''))
+    with tempfile.TemporaryDirectory(prefix='pinmap-gallery-refresh-') as temp:
+        root = Path(temp) / 'media'
+        observed = collect_link(url, 'media', root, Path(temp) / 'browser')
+        result = {'source_url': url, 'status': 'collection_failed', 'gallery_images': [], 'notes': []}
+        if observed.get('status') == 'collected' and re.fullmatch(r'ig_[A-Za-z0-9_-]+', observed.get('post_id', '')):
+            result['status'] = 'extracted'
+            attach_post_gallery(result, root / observed['post_id'], ffmpeg_bin())
+        return {'results': [result]}
+
+
 def extract_capture(request):
     """Analyze one uploaded screenshot without attempting Instagram collection."""
     if not isinstance(request, dict) or set(request) != {'url', 'image_data_url', 'content_types'}:
@@ -2032,7 +2045,7 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(supplied, 'Bearer ' + token):
             return self.respond(401, {'error': 'unauthorized'})
         parsed = urlparse(self.path)
-        if parsed.path not in ('/extract', '/media', '/extract-link', '/extract-link-stream', '/extract-capture', '/resolve-places'):
+        if parsed.path not in ('/extract', '/media', '/extract-link', '/extract-link-stream', '/extract-capture', '/resolve-places', '/extract-gallery'):
             return self.respond(404, {'error': 'not_found'})
         try:
             size = int(self.headers.get('Content-Length', '0'))
@@ -2042,6 +2055,9 @@ class Handler(BaseHTTPRequestHandler):
                        (1024 * 1024 if parsed.path in ('/extract-link', '/extract-link-stream') else 150 * 1024 * 1024))))
             if size < 1 or size > limit:
                 raise ValueError('요청 파일 크기가 허용 범위를 벗어났습니다.')
+            if parsed.path == '/extract-gallery':
+                self.respond(200, extract_gallery(json.loads(self.rfile.read(size))))
+                return
             if parsed.path == '/resolve-places':
                 if not self.headers.get('Content-Type', '').startswith('application/json'):
                     raise ValueError('JSON 입력이 필요합니다.')

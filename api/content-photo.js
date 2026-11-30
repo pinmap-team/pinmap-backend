@@ -3,6 +3,7 @@ const store=require('../lib/saved-photo-store');
 const {getKey}=require('../config/keys.cjs');
 const UUID=/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 module.exports=async(req,res)=>{
+ if(req.query?.gallery==='1')return require('../lib/content-gallery-handler')(req,res);
  res.setHeader('Cache-Control','private, no-store');res.setHeader('Vary','Authorization');res.setHeader('X-Content-Type-Options','nosniff');
  if(req.method!=='POST'){res.setHeader('Allow','POST');return res.status(405).json({error:'method_not_allowed'});}
  let body;try{body=typeof req.body==='string'?JSON.parse(req.body):req.body;}catch{}

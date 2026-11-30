@@ -194,3 +194,5 @@ Paddle 운영 대시보드의 계정 인증 `Complete / You're verified`와 앞�
 ### Saved post image gallery
 
 Apply `database/009_post_gallery.sql` before deploying the gallery API. Collected post slides are saved in source order (up to 20 photos, 600,000 encoded characters total), resized with bounded retries and deduplicated. Video frames are not presented as original carousel photos. The saved `gallery_images` array is owned by the same account/RLS record as its content. Existing records keep their cover and can collect the gallery when the original link is analyzed again. Deploy `extractor/` to Cloud Run as well as the Vercel API.
+
+Legacy saved photos can be filled without re-saving or AI analysis. `POST /api/content-gallery` accepts only an owned saved `content_id`, calls the media-only `/extract-gallery` worker, and patches only a missing gallery array with optimistic concurrency checks. Existing galleries are cached. The server-token-only `/api/gallery-backfill` maintenance route processes one saved row per offset and is not exposed to ordinary browser tokens. Neither route reserves or consumes AI analysis quota.

@@ -334,9 +334,9 @@ def lookup_place_address(name, settings=None, opener=None, area_hint=None, searc
         return result
     if naver_id and naver_secret:
         provider = 'naver_local_search'
-        url = 'https://openapi.naver.com/v1/search/local.json?' + urlencode({'query': scoped_query, 'display': 5, 'start': 1})
-        request = urllib.request.Request(url, headers={'X-Naver-Client-Id': naver_id,
-                                                       'X-Naver-Client-Secret': naver_secret})
+        url = 'https://naverapihub.apigw.ntruss.com/search/v1/local?' + urlencode({'query': scoped_query, 'display': 5, 'start': 1})
+        request = urllib.request.Request(url, headers={'X-NCP-APIGW-API-KEY-ID': naver_id,
+                                                       'X-NCP-APIGW-API-KEY': naver_secret})
     elif google_key:
         provider = 'google_places'
         request = urllib.request.Request('https://places.googleapis.com/v1/places:searchText',
@@ -378,7 +378,12 @@ def lookup_place_address(name, settings=None, opener=None, area_hint=None, searc
                 continue
             candidate = {'name': name, 'address': address, 'type': str(item.get('category') or '')[:160]}
             try:
-                point = {'lat': int(item['mapy']) / 10000000, 'lng': int(item['mapx']) / 10000000}
+                lat, lng = float(item['mapy']), float(item['mapx'])
+                # The API describes WGS84 coordinates, but live local-search
+                # responses can still encode degrees as integers scaled by 1e7.
+                if abs(lat) > 90 or abs(lng) > 180:
+                    lat, lng = lat / 10000000, lng / 10000000
+                point = {'lat': lat, 'lng': lng}
                 if valid_korean_point(point):
                     candidate['coordinates'] = point
             except (KeyError, TypeError, ValueError):

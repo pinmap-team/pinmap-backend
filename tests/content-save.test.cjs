@@ -571,3 +571,12 @@ test('summary-only reanalysis upgrades an incomplete save but preserves an exist
     assert.equal(calls.length,previous?.content_kind==='place'?1:2);
   }
 });
+
+test('post gallery preserves ordered unique valid images and enforces a total budget',()=>{
+ const a='data:image/jpeg;base64,QUFB',b='data:image/jpeg;base64,QkJC';
+ const row=handler.sanitizeReport({...report,gallery_images:[a,b,a,'https://untrusted.test/image.jpg']},post,userId);
+ assert.deepEqual(row.gallery_images,[a,b]);
+ const large='data:image/jpeg;base64,'+'A'.repeat(120000);
+ const bounded=handler.sanitizeReport({...report,gallery_images:Array.from({length:20},(_,i)=>large+Buffer.from(String(i)).toString('base64'))},post,userId);
+ assert(bounded.gallery_images.reduce((sum,x)=>sum+x.length,0)<=600000);
+});

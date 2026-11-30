@@ -37,6 +37,7 @@ from content_ai import analyze_content
 from decisions import enabled as decisions_enabled, classify as classify_content, verify_maps
 from runtime_keys import get_key, settings_with_keys
 from caption_policy import caption_coverage
+from post_gallery import attach_post_gallery
 
 HERE = Path(__file__).resolve().parent
 ENTRY = 'your_instagram_activity/saved/saved_posts.json'
@@ -1903,7 +1904,7 @@ def extract_link(url, ignore_caption=False, content_types=None, progress=None):
         candidates = caption_places(caption) if 'place' in types and not ai_only else []
         caption_complete, _ = (False, 'ai_only') if ai_only else caption_analysis_policy(caption, types, candidates)
         notes = media_notes + observed.get('notes', [])
-        need_media = ai_only or 'place' in types or not caption_complete
+        need_media = True  # Collect post photos for the saved detail gallery, including event-only posts.
         if caption_complete and not need_media:
             context.setdefault('counts', {})['media_skipped_due_caption'] = 1
             context.setdefault('timings', {})['collect_media'] = 0
@@ -1949,6 +1950,7 @@ def extract_link(url, ignore_caption=False, content_types=None, progress=None):
                                            capture_output=True, timeout=20)
                 if converted.returncode == 0 and thumbnail.is_file() and thumbnail.stat().st_size <= 300 * 1024:
                     result['cover_data_url'] = 'data:image/jpeg;base64,' + base64.b64encode(thumbnail.read_bytes()).decode('ascii')
+        attach_post_gallery(result, media_dir, ffmpeg_bin())
         result['notes'] = list(dict.fromkeys(notes + result['notes']))
         context['total_seconds'] = round(time.monotonic() - analysis_started, 3)
         result['analysis_metrics'] = {key: value for key, value in context.items() if key != 'ocr_rows'}

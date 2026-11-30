@@ -1614,6 +1614,7 @@ def canonical_link(url):
 
 def collect_link(url, mode, media_root=None, browser_profile=None):
     url = canonical_link(url)
+    source_metadata = {}
     if os.getenv('PINMAP_SCRAPLING_ENABLED', '1') != '0':
         started = time.monotonic()
         try:
@@ -1633,6 +1634,7 @@ def collect_link(url, mode, media_root=None, browser_profile=None):
                 Path(media_root).mkdir(parents=True, exist_ok=True)
                 (Path(media_root) / '.http-unavailable').touch()
             reason = str(exc) if isinstance(exc, FastCollectionUnavailable) else type(exc).__name__
+            source_metadata = getattr(exc, 'metadata', {})
             print(json.dumps({'stage': 'collection', 'method': 'browser_fallback',
                               'mode': mode, 'reason': reason[:80],
                               'seconds': round(time.monotonic() - started, 3)}),
@@ -1648,7 +1650,12 @@ def collect_link(url, mode, media_root=None, browser_profile=None):
                                    env=environment)
         if completed.returncode:
             raise ValueError('링크 수집 도구가 실행되지 않았습니다: ' + completed.stderr[-220:])
-        return json.loads(completed.stdout)
+        report = json.loads(completed.stdout)
+        if source_metadata:
+            report['source_media_format'] = source_metadata.get('media_format')
+            report['expected_image_count'] = source_metadata.get('expected_image_count')
+            report['expected_media_count'] = source_metadata.get('expected_media_count')
+        return report
     except subprocess.TimeoutExpired as exc:
         raise ValueError('Instagram 링크 수집 시간이 초과되었습니다.') from exc
 
@@ -1969,8 +1976,9 @@ def extract_gallery(request):
         result = {'source_url': url, 'status': 'collection_failed', 'gallery_images': [], 'notes': [],
                   'collection_status': observed.get('status', 'unavailable'),
                   'gallery_audit': {'method': observed.get('collection_method', 'browser'),
-                                    'media_format': observed.get('media_format'),
-                                    'expected_image_count': observed.get('expected_image_count')}}
+                                    'media_format': observed.get('source_media_format') or observed.get('media_format'),
+                                    'expected_image_count': observed.get('expected_image_count'),
+                                    'expected_media_count': observed.get('expected_media_count')}}
         if observed.get('status') == 'collected' and re.fullmatch(r'ig_[A-Za-z0-9_-]+', observed.get('post_id', '')):
             result['status'] = 'extracted'
             attach_post_gallery(result, root / observed['post_id'], ffmpeg_bin())

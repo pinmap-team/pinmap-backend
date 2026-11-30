@@ -100,3 +100,13 @@ class FastCollectionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class VideoMetadataTests(unittest.TestCase):
+    def test_public_video_metadata_is_preserved_for_photo_audit(self):
+        video={**PHOTO,'media_type':2}
+        with tempfile.TemporaryDirectory() as root:
+            for children,kind,count in [([video],'video',0),([PHOTO,video],'mixed_carousel',1)]:
+                with self.assertRaises(fast.FastCollectionUnavailable) as caught:
+                    fast.collect_photos(URL,root,fetcher=lambda _,children=children:page(post(carousel_media=children)))
+                self.assertEqual(caught.exception.metadata['media_format'],kind)
+                self.assertEqual(caught.exception.metadata['expected_image_count'],count)

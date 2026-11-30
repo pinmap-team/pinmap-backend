@@ -16,7 +16,9 @@ MAX_TOTAL = 96 * 1024 * 1024
 
 
 class FastCollectionUnavailable(Exception):
-    pass
+    def __init__(self, reason, metadata=None):
+        super().__init__(reason)
+        self.metadata = metadata or {}
 
 
 def cdn_url(value):
@@ -144,8 +146,13 @@ def collect_photos(url, media_root, fetcher=None, downloader=None):
     declared = post.get('carousel_media_count')
     if isinstance(declared, int) and declared != len(children):
         raise FastCollectionUnavailable('incomplete_carousel')
-    if any(not isinstance(child, dict) or child.get('media_type') != 1 for child in children):
-        raise FastCollectionUnavailable('video_uses_browser')
+    if any(not isinstance(child, dict) or child.get('media_type') not in (1, 2) for child in children):
+        raise FastCollectionUnavailable('unsupported_media')
+    if any(child.get('media_type') == 2 for child in children):
+        raise FastCollectionUnavailable('video_uses_browser', {
+            'media_format': 'mixed_carousel' if len(children) > 1 else 'video',
+            'expected_image_count': sum(isinstance(child, dict) and child.get('media_type') == 1 for child in children),
+            'expected_media_count': len(children)})
     urls = [choose_image(child) for child in children]
     caption_value = post.get('caption')
     if caption_value is not None and not isinstance(caption_value, dict):

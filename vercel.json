@@ -24,6 +24,12 @@
     },
     "api/photo-backfill.js": {
       "maxDuration": 120
+    },
+    "api/content-gallery.js": {
+      "maxDuration": 240
+    },
+    "api/gallery-backfill.js": {
+      "maxDuration": 240
     }
   }
 }

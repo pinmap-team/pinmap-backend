@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const handler=require('../api/content-gallery'),maintenance=require('../api/gallery-backfill');
+const handler=require('../lib/content-gallery-handler'),maintenance=require('../lib/gallery-backfill-handler');
 const user='11111111-1111-4111-8111-111111111111',id='22222222-2222-4222-8222-222222222222';
 const photo='data:image/jpeg;base64,QUFB',url='https://www.instagram.com/p/Example123/';
 const res=()=>({setHeader(){},status(code){this.code=code;return this;},json(body){this.body=body;return this;}});

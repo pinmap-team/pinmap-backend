@@ -1,9 +1,9 @@
 // Server-token-only maintenance route. It persists place IDs, never Google photo URLs or bytes.
-const {timingSafeEqual}=require('node:crypto');
 const store=require('../lib/saved-photo-store');
 const {getKey}=require('../config/keys.cjs');
-function authorized(header,token){if(typeof token!=='string'||token.length<20)return false;const a=Buffer.from(String(header||'')),b=Buffer.from('Bearer '+token);return a.length===b.length&&timingSafeEqual(a,b);}
+const {authorized}=require('../lib/maintenance-auth');
 module.exports=async(req,res)=>{
+ if(req.query?.gallery==='1')return require('../lib/gallery-backfill-handler')(req,res);
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  if(req.method!=='POST')return res.status(405).json({error:'method_not_allowed'});
  if(!authorized(req.headers.authorization,getKey('PINMAP_EXTRACTOR_TOKEN')))return res.status(401).json({error:'unauthorized'});

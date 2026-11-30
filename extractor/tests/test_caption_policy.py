@@ -50,18 +50,18 @@ class CaptionPolicyTests(unittest.TestCase):
              patch('place_server.classify_content',return_value={'source':'rules'}):
             extract_one({'post_id':'ig_Test123','source_url':'https://www.instagram.com/p/Test123/','caption':'겨울 전시\n장소: 미술관'},content_types=('event',))
         prepare.assert_called_once();ocr.assert_called_once()
-    def test_link_fast_path_never_collects_full_media_or_runs_image_matching(self):
+    def test_event_fast_path_collects_gallery_without_place_matching(self):
         def collect(url,mode,root,profile):
-            self.assertEqual(mode,'caption')
-            (root/'ig_Test123').mkdir(parents=True)
+            self.assertIn(mode,('caption','media'))
+            (root/'ig_Test123').mkdir(parents=True,exist_ok=True)
             return {'status':'collected','post_id':'ig_Test123','source_url':url,'caption':ROUNDUP,'notes':[]}
         with patch('place_server.collect_link',side_effect=collect) as collector, \
              patch('place_server.complete_ai_analysis',return_value=('전시','소개')), \
              patch('place_server.classify_content',return_value={'source':'rules'}), \
              patch('place_server.attach_location_images') as photos:
             result=extract_link('https://www.instagram.com/p/Test123/',content_types=['event'])['results'][0]
-        self.assertEqual(collector.call_count,1);photos.assert_not_called()
-        self.assertEqual(result['analysis_metrics']['counts']['media_skipped_due_caption'],1)
+        self.assertEqual(collector.call_count,2);photos.assert_not_called()
+        self.assertNotIn('media_skipped_due_caption',result['analysis_metrics']['counts'])
         self.assertEqual(result['analysis_metrics']['timings']['ocr'],0)
     def test_complete_place_caption_still_collects_carousel_for_covers(self):
         calls=[]

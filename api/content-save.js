@@ -14,7 +14,7 @@ const MAX_IMAGE_LENGTH = 410000;
 const MAX_MAP_IMAGE_LENGTH = 125000;
 const MAX_MAP_IMAGE_TOTAL = 500000;
 const SELECT = 'id,user_id,source_url,content_kind,classification,status,ai_title,ai_summary,author_username,' +
-  'author_profile_data_url,cover_data_url,places,events,map_locations,extraction_notes,' +
+  'author_profile_data_url,cover_data_url,gallery_images,places,events,map_locations,extraction_notes,' +
   'media_warnings,created_at,updated_at';
 
 // The public key verifies the caller. Only this
@@ -166,7 +166,18 @@ function sanitizeReport(report, sourceUrl, userId) {
     } else warnings.push(warning('place_image_omitted', '장소 사진 용량 제한으로 썸네일을 저장하지 못했습니다.', place.name));
   });
 
-  const cover = imageData(report.cover_data_url, MAX_IMAGE_LENGTH);
+  const gallery = [], seenImages = new Set();
+  let gallerySize = 0;
+  for (const raw of (Array.isArray(report.gallery_images) ? report.gallery_images : []).slice(0, 20)) {
+    const image = imageData(raw, 125000);
+    if (!image || gallerySize + image.length > 600000) {
+      warnings.push(warning('gallery_image_omitted', '사진 용량 또는 형식 제한으로 일부 이미지를 저장하지 못했습니다.'));
+      continue;
+    }
+    if (seenImages.has(image)) continue;
+    seenImages.add(image); gallery.push(image); gallerySize += image.length;
+  }
+  const cover = imageData(report.cover_data_url, MAX_IMAGE_LENGTH) || gallery[0] || null;
   if (report.cover_data_url && !cover) warnings.push(warning('cover_omitted', '대표 이미지 용량 또는 형식 제한으로 저장하지 못했습니다.'));
   const profile = imageData(report.author_profile_data_url, MAX_IMAGE_LENGTH);
   if (report.author_profile_data_url && !profile) warnings.push(warning('profile_image_omitted', '작성자 사진 용량 또는 형식 제한으로 저장하지 못했습니다.'));
@@ -180,7 +191,7 @@ function sanitizeReport(report, sourceUrl, userId) {
     status, ai_title: optionalText(report.ai_title, 160),
     ai_summary: optionalText(report.ai_summary, 800),
     author_username: optionalText(report.author_username, 64),
-    author_profile_data_url: profile, cover_data_url: cover,
+    author_profile_data_url: profile, cover_data_url: cover, gallery_images: gallery,
     places, events, map_locations: mapLocations,
     extraction_notes: Array.isArray(report.notes)
       ? report.notes.slice(0, 12).map(safeNote).filter(Boolean) : [],

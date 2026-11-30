@@ -190,3 +190,7 @@ SQL 회귀 검증: 임시 경로의 `@electric-sql/pglite`를 사용하여 `PINM
 Paddle 운영 대시보드의 계정 인증 `Complete / You're verified`와 앞서 승인된 체크아웃 도메인을 확인한 뒤 `PADDLE_ENVIRONMENT=live`로 전환했습니다. 운영 기본 결제 링크는 `https://pinmap-prototype.vercel.app/checkout.html`입니다. 활성 환경의 운영용 API 키·공개 토큰·월간 가격·웹훅 비밀키를 사용하며, 기존 샌드박스 키와 구독은 별도 환경으로 보존합니다. 더미 프로토타입은 샌드박스를 유지합니다.
 
 실제 카드 결제 제출은 하지 않습니다. 이 배포 후 공개 설정의 live 환경과 로그인 계정의 KRW 5000 월간 체크아웃을 확인합니다.
+
+### Saved post image gallery
+
+Apply `database/009_post_gallery.sql` before deploying the gallery API. Collected post slides are saved in source order (up to 20 photos, 600,000 encoded characters total), resized with bounded retries and deduplicated. Video frames are not presented as original carousel photos. The saved `gallery_images` array is owned by the same account/RLS record as its content. Existing records keep their cover and can collect the gallery when the original link is analyzed again. Deploy `extractor/` to Cloud Run as well as the Vercel API.

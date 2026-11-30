@@ -1622,7 +1622,7 @@ def collect_link(url, mode, media_root=None, browser_profile=None):
             marker = Path(media_root) / '.http-unavailable' if media_root else None
             if marker and marker.exists():
                 raise FastCollectionUnavailable('previous_fast_attempt_failed')
-            report = collect_photos(url, media_root)
+            report = collect_photos(url, media_root, photos_only=mode == 'gallery')
             print(json.dumps({'stage': 'collection', 'method': 'scrapling_http',
                               'mode': mode, 'seconds': round(time.monotonic() - started, 3),
                               'files': len(report['media_files'])}), file=sys.stderr, flush=True)

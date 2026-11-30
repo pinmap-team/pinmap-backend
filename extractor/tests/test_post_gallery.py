@@ -33,3 +33,19 @@ class PostGalleryTests(unittest.TestCase):
             self.assertEqual(result['gallery_images'],[])
             self.assertEqual(result['cover_data_url'],'existing')
             self.assertTrue(result['notes'])
+
+    def test_png_webp_and_jpeg_slides_are_not_replaced_by_one_cover(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp)
+            for name in ['link-slide-02.webp','link-slide-01.png','link-slide-03.jpeg','link-cover.jpg']:
+                (folder/name).write_bytes(name.encode())
+            sources=[]
+            def convert(command,**kwargs):
+                photo=Path(command[command.index('-i')+1]);sources.append(photo.name)
+                Path(command[-1]).write_bytes(photo.read_bytes())
+                return SimpleNamespace(returncode=0)
+            result={}
+            with patch('post_gallery.subprocess.run',side_effect=convert):
+                attach_post_gallery(result,folder,'ffmpeg')
+            self.assertEqual(sources,['link-slide-01.png','link-slide-02.webp','link-slide-03.jpeg'])
+            self.assertEqual(len(result['gallery_images']),3)

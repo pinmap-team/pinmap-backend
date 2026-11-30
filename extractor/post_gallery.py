@@ -9,9 +9,10 @@ from pathlib import Path
 
 def attach_post_gallery(result, folder, ffmpeg):
     folder = Path(folder)
-    slides = sorted(folder.glob('link-slide-*.jpg'), key=lambda p: int(re.search(r'(\d+)\.jpg$', p.name).group(1)))
+    slides = sorted((p for p in folder.glob('link-slide-*') if re.fullmatch(r'link-slide-\d+\.(?:jpe?g|png|webp)', p.name, re.I)), key=lambda p: int(re.search(r'link-slide-(\d+)', p.name).group(1)))
     if not slides:
         slides = sorted(p for p in folder.glob('link-cover.*') if p.suffix.lower() in ('.jpg', '.jpeg', '.png', '.webp'))[:1]
+    result.setdefault('gallery_audit', {})['source_photo_files'] = len(slides)
     gallery, seen = [], set()
     if not slides or not ffmpeg:
         return

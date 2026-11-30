@@ -35,3 +35,21 @@ test('existing gallery is cached and another account cannot request arbitrary or
  const invalid=res();await handler({...req,body:{content_id:id,url}},invalid);assert.equal(invalid.code,400);
  const admin=res();await maintenance({...req,body:{offset:0}},admin);assert.equal(admin.code,401);
 });
+
+test('server maintenance can expand a one-image gallery but never shrink or overwrite a completed gallery',async()=>{
+ const gallery=require('../lib/post-gallery-backfill'),oldFetch=global.fetch,oldEnv={...process.env};
+ Object.assign(process.env,{PINMAP_EXTRACTOR_ORIGIN:'https://extractor.test',PINMAP_EXTRACTOR_TOKEN:'s'.repeat(30)});
+ const next='data:image/jpeg;base64,QkJC',row={id,user_id:user,source_url:url,updated_at:'2026-01-01',gallery_images:[photo]};let writes=0;
+ global.fetch=async(target,options={})=>{
+  const address=String(target);
+  if(address.includes('/extract-gallery'))return Response.json({results:[{source_url:url,status:'extracted',collection_status:'collected',gallery_audit:{expected_image_count:2},gallery_images:[photo,next]}]});
+  writes++;assert.equal(new URL(address).searchParams.get('gallery_images->1'),'is.null');
+  assert.deepEqual(JSON.parse(options.body),{gallery_images:[photo,next]});
+  return Response.json([{...row,gallery_images:[photo,next]}]);
+ };
+ try{
+  const result=await gallery.ensure({origin:'https://project.supabase.co',secret:'s'},row,{force:true});
+  assert.equal(result.updated,true);assert.equal(result.gallery_images.length,2);assert.equal(result.audit.expected_image_count,2);
+  await gallery.ensure({origin:'https://project.supabase.co',secret:'s'},{...row,gallery_images:[photo,next]},{force:true});assert.equal(writes,1);
+ }finally{global.fetch=oldFetch;process.env=oldEnv;}
+});

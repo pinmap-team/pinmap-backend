@@ -53,3 +53,12 @@ test('server maintenance can expand a one-image gallery but never shrink or over
   await gallery.ensure({origin:'https://project.supabase.co',secret:'s'},{...row,gallery_images:[photo,next]},{force:true});assert.equal(writes,1);
  }finally{global.fetch=oldFetch;process.env=oldEnv;}
 });
+
+test('restricted source preserves its reason instead of throwing a missing-gallery TypeError',async()=>{
+ const gallery=require('../lib/post-gallery-backfill'),oldFetch=global.fetch,oldEnv={...process.env};
+ Object.assign(process.env,{PINMAP_EXTRACTOR_ORIGIN:'https://extractor.test',PINMAP_EXTRACTOR_TOKEN:'s'.repeat(30)});
+ global.fetch=async()=>Response.json({results:[{source_url:url,status:'collection_failed',collection_status:'age_restricted',gallery_images:[],gallery_audit:{method:'browser'}}]});
+ try{
+  await assert.rejects(gallery.ensure({origin:'https://project.supabase.co',secret:'s'},{id,user_id:user,source_url:url,gallery_images:[]}),error=>error.reason==='age_restricted'&&error.audit.collection_status==='age_restricted');
+ }finally{global.fetch=oldFetch;process.env=oldEnv;}
+});

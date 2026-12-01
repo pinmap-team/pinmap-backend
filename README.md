@@ -204,3 +204,5 @@ Photo-only collection also accepts mixed photo/video carousel metadata and downl
 ### 국내 Google 장소의 네이버 좌표 갱신
 
 로그인한 사용자의 저장 장소에서 `google_places` 출처의 국내 좌표만 `POST /api/naver-place`의 `replace_saved_google_location` 작업으로 재조회한다. 서버는 요청 계정의 원본 행을 확인하고, 네이버에서 이름이 정확히 일치하는 후보가 한 곳일 때만 `map_locations`와 동일 좌표의 `places`를 조건부 갱신한다. 기존 Google 좌표·식별자는 교체된 항목에서 제거하며 게시물은 보존한다. 모호한 결과나 갱신 충돌은 원본을 유지한다. Cloud Run 검색 서버에는 `NAVER_CLIENT_ID`와 `NAVER_CLIENT_SECRET`을 서버 전용 비밀값으로 설정한다.
+
+동일한 저장 게시물에 장소가 여러 곳이면 한 건씩 순서대로 갱신한다. 저장 시각을 함께 갱신하여 오래된 버전의 다른 요청이 앞선 장소 변경을 덮지 못하게 한다.

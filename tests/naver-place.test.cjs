@@ -38,6 +38,8 @@ test('a confirmed Naver match replaces saved Google coordinates without removing
   assert.equal(written.map_locations[0].coordinates.lat,37.5419);
   assert.equal(written.map_locations[0].google_place_id,undefined);
   assert.equal(written.places[0].map_lookup.provider,'naver_local_search');
+  assert.ok(Number.isFinite(Date.parse(written.updated_at)));
+  assert.notEqual(written.updated_at,row.updated_at);
 });
 
 test('ambiguous Naver results keep saved Google data untouched',async()=>{

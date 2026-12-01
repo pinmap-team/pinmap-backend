@@ -42,6 +42,14 @@ test('a confirmed Naver match replaces saved Google coordinates without removing
   assert.notEqual(written.updated_at,row.updated_at);
 });
 
+test('saved Google address supplies the district for a precise Naver re-search',async()=>{
+  const row={id:'content',user_id:'user',updated_at:'now',map_locations:[{name:'신성다방',address:'서울 영등포구 경인로78길 3-14',coordinates:{lat:37.52,lng:126.9},coordinate_source:'google_places'}],places:[]};
+  let searchedArea;
+  await replaceSavedGoogleLocation('user','content',0,{fetcher:async(url,options)=>options.method==='PATCH'?{ok:true,json:async()=>[{id:'content'}]}:{ok:true,json:async()=>[row]},
+    storage:{origin:'https://db.example',secret:'test'},lookup:async(name,area)=>{searchedArea=area;return{status:'matched',address:'서울특별시 영등포구 경인로78길 3-14',lat:37.52,lng:126.9,source:'naver_local_search'};}});
+  assert.equal(searchedArea,'영등포구');
+});
+
 test('ambiguous Naver results keep saved Google data untouched',async()=>{
   const row={id:'content',user_id:'user',updated_at:'now',map_locations:[{name:'서울숲',coordinates:{lat:37.54,lng:127.03},coordinate_source:'google_places'}],places:[]};
   let writes=0;

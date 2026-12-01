@@ -50,13 +50,21 @@ test('saved Google address supplies the district for a precise Naver re-search',
   assert.equal(searchedArea,'영등포구');
 });
 
-test('ambiguous Naver results keep saved Google data untouched',async()=>{
-  const row={id:'content',user_id:'user',updated_at:'now',map_locations:[{name:'서울숲',coordinates:{lat:37.54,lng:127.03},coordinate_source:'google_places'}],places:[]};
-  let writes=0;
-  const result=await replaceSavedGoogleLocation('user','content',0,{fetcher:async(url,options)=>{if(options.method==='PATCH')writes++;return{ok:true,json:async()=>[row]};},
+test('unmatched Naver results remove stale Google place data while keeping its name',async()=>{
+  const old={lat:37.54,lng:127.03};
+  const row={id:'content',user_id:'user',updated_at:'now',map_locations:[{name:'서울숲',address:'old Google address',coordinates:old,coordinate_source:'google_places',google_place_id:'old-id'}],places:[{name:'서울숲',address:'old Google address',coordinates:old,map_lookup:{provider:'google_places'},google_place_id:'old-id'}]};
+  let written;
+  const result=await replaceSavedGoogleLocation('user','content',0,{fetcher:async(url,options)=>options.method==='PATCH'?(written=JSON.parse(options.body),{ok:true,json:async()=>[{id:'content'}]}):{ok:true,json:async()=>[row]},
     storage:{origin:'https://db.example',secret:'test'},lookup:async()=>({status:'ambiguous'})});
   assert.equal(result.status,'ambiguous');
-  assert.equal(writes,0);
+  assert.equal(result.cleared,true);
+  assert.equal(written.map_locations[0].name,'서울숲');
+  assert.equal(written.map_locations[0].coordinates,null);
+  assert.equal(written.map_locations[0].address,undefined);
+  assert.equal(written.map_locations[0].google_place_id,undefined);
+  assert.equal(written.places[0].coordinates,null);
+  assert.equal(written.places[0].map_lookup.provider,'naver_local_search');
+  assert.equal(written.places[0].google_place_id,undefined);
 });
 
 test('a nearby Japanese coordinate is never migrated as a Korean Google place',async()=>{

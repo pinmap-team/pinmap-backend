@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {lookupNaverPlace}=require('../api/naver-place');
+const {lookupNaverPlace,replaceSavedGoogleLocation}=require('../api/naver-place');
 
 const env={PINMAP_EXTRACTOR_ORIGIN:'https://extractor.example.com/',PINMAP_EXTRACTOR_TOKEN:'secret'};
 const candidate=(name,address,lat=37.550566,lng=126.923418)=>({name,address,coordinates:{lat,lng}});
@@ -24,4 +24,36 @@ test('ambiguous, unrelated, foreign and Google fallback results cannot create a 
   assert.equal((await lookupNaverPlace('다른 카페','마포구',{env,fetcher:async()=>response('naver_local_search',rows)})).status,'not_found');
   assert.equal((await lookupNaverPlace('동명 카페','마포구',{env,fetcher:async()=>response('naver_local_search',[candidate('동명 카페','서울 마포구',35.68,139.69)])})).status,'not_found');
   assert.equal((await lookupNaverPlace('동명 카페','마포구',{env,fetcher:async()=>response('google_places',[rows[0]])})).status,'not_found');
+});
+
+test('a confirmed Naver match replaces saved Google coordinates without removing the post',async()=>{
+  const original={name:'서울숲',address:'old',coordinates:{lat:37.54,lng:127.03},coordinate_source:'google_places',google_place_id:'legacy'};
+  const row={id:'content',user_id:'user',updated_at:'2026-12-01T00:00:00Z',map_locations:[original],places:[{name:'서울숲',coordinates:original.coordinates,map_lookup:{provider:'google_places'}}]};
+  let written;
+  const fetcher=async(url,options)=>options.method==='PATCH'?(written=JSON.parse(options.body),{ok:true,json:async()=>[{id:'content'}]}):{ok:true,json:async()=>[row]};
+  const result=await replaceSavedGoogleLocation('user','content',0,{fetcher,storage:{origin:'https://db.example',secret:'test'},
+    lookup:async()=>({status:'matched',address:'서울 성동구 뚝섬로 273',lat:37.5419,lng:127.0385,source:'naver_local_search'})});
+  assert.equal(result.status,'matched');
+  assert.equal(written.map_locations[0].coordinate_source,'naver_local_search');
+  assert.equal(written.map_locations[0].coordinates.lat,37.5419);
+  assert.equal(written.map_locations[0].google_place_id,undefined);
+  assert.equal(written.places[0].map_lookup.provider,'naver_local_search');
+});
+
+test('ambiguous Naver results keep saved Google data untouched',async()=>{
+  const row={id:'content',user_id:'user',updated_at:'now',map_locations:[{name:'서울숲',coordinates:{lat:37.54,lng:127.03},coordinate_source:'google_places'}],places:[]};
+  let writes=0;
+  const result=await replaceSavedGoogleLocation('user','content',0,{fetcher:async(url,options)=>{if(options.method==='PATCH')writes++;return{ok:true,json:async()=>[row]};},
+    storage:{origin:'https://db.example',secret:'test'},lookup:async()=>({status:'ambiguous'})});
+  assert.equal(result.status,'ambiguous');
+  assert.equal(writes,0);
+});
+
+test('a nearby Japanese coordinate is never migrated as a Korean Google place',async()=>{
+  const row={id:'content',user_id:'user',updated_at:'now',map_locations:[{name:'후쿠오카 카페',coordinates:{lat:33.59,lng:130.4},coordinate_source:'google_places'}],places:[]};
+  let searched=false;
+  const result=await replaceSavedGoogleLocation('user','content',0,{fetcher:async()=>({ok:true,json:async()=>[row]}),
+    storage:{origin:'https://db.example',secret:'test'},lookup:async()=>{searched=true;return{status:'matched'};}});
+  assert.equal(result.status,'skipped');
+  assert.equal(searched,false);
 });

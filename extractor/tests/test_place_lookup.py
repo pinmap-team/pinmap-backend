@@ -128,7 +128,9 @@ class PlaceLookupTests(unittest.TestCase):
 
     def test_naver_unique_exact_name_supplies_reviewable_address(self):
         def opener(request, timeout):
-            self.assertIn('openapi.naver.com', request.full_url)
+            self.assertIn('naverapihub.apigw.ntruss.com/search/v1/local', request.full_url)
+            self.assertEqual(request.get_header('X-ncp-apigw-api-key-id'), 'id')
+            self.assertEqual(request.get_header('X-ncp-apigw-api-key'), 'secret')
             return io.BytesIO(json.dumps({'total': 1, 'items': [
                 {'title': '<b>테스트 카페</b>', 'roadAddress': '서울특별시 종로구 세종대로 1'}
             ]}).encode())
@@ -143,11 +145,20 @@ class PlaceLookupTests(unittest.TestCase):
             self.assertIn('%ED%95%A9%EC%A0%95', request.full_url)
             return io.BytesIO(json.dumps({'total': 1, 'items': [
                 {'title': '테스트 카페', 'roadAddress': '서울 마포구 양화로 1',
-                 'mapx': '1269873882', 'mapy': '375666103'}]}).encode())
+                 'mapx': '126.9873882', 'mapy': '37.5666103'}]}).encode())
         result = lookup_place_address('테스트 카페', {'NAVER_CLIENT_ID': 'id',
                                                     'NAVER_CLIENT_SECRET': 'secret'}, opener, area_hint='합정')
         self.assertEqual(result['status'], 'matched')
         self.assertEqual(result['candidates'][0]['coordinates'], {'lat': 37.5666103, 'lng': 126.9873882})
+
+    def test_live_naver_scaled_integer_coordinates_are_supported(self):
+        def opener(request, timeout):
+            return io.BytesIO(json.dumps({'total': 1, 'items': [
+                {'title': '서울숲', 'roadAddress': '서울특별시 성동구 뚝섬로 273',
+                 'mapx': '1270385663', 'mapy': '375419644'}]}).encode())
+        result = lookup_place_address('서울숲', {'NAVER_CLIENT_ID': 'id',
+                                               'NAVER_CLIENT_SECRET': 'secret'}, opener)
+        self.assertEqual(result['candidates'][0]['coordinates'], {'lat': 37.5419644, 'lng': 127.0385663})
 
     def test_google_multiple_exact_names_remain_ambiguous(self):
         def opener(request, timeout):
@@ -165,7 +176,7 @@ class PlaceLookupTests(unittest.TestCase):
         called = []
         def opener(request, timeout):
             called.append(request.full_url)
-            if 'openapi.naver.com' in request.full_url:
+            if 'naverapihub.apigw.ntruss.com' in request.full_url:
                 return io.BytesIO(json.dumps({'total': 0, 'items': []}).encode())
             self.assertIn('places.googleapis.com', request.full_url)
             return io.BytesIO(json.dumps({'places': [
@@ -183,7 +194,7 @@ class PlaceLookupTests(unittest.TestCase):
 
     def test_malformed_naver_results_fall_back_to_valid_google_result(self):
         def opener(request, timeout):
-            if 'openapi.naver.com' in request.full_url:
+            if 'naverapihub.apigw.ntruss.com' in request.full_url:
                 return io.BytesIO(b'{"items": {"unexpected": "shape"}}')
             return io.BytesIO(json.dumps({'places': [{
                 'displayName': {'text': '테스트 카페'},

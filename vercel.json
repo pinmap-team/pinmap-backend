@@ -28,6 +28,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/naver-place",
+      "destination": "/api/map-config?naver_place=1"
+    },
+    {
       "source": "/api/course-recommend",
       "destination": "/api/map-config"
     },

@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {lookupNaverPlace,replaceSavedGoogleLocation}=require('../api/naver-place');
+const {lookupNaverPlace,replaceSavedGoogleLocation}=require('../lib/naver-place.cjs');
 
 const env={PINMAP_EXTRACTOR_ORIGIN:'https://extractor.example.com/',PINMAP_EXTRACTOR_TOKEN:'secret'};
 const candidate=(name,address,lat=37.550566,lng=126.923418)=>({name,address,coordinates:{lat,lng}});

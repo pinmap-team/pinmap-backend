@@ -2,7 +2,9 @@
 const { getKey } = require('../config/keys.cjs');
 const walkingRoute = require('../lib/walking-route.cjs');
 const courseRecommend = require('../lib/course-recommend.cjs');
+const naverPlace = require('../lib/naver-place.cjs');
 module.exports = function mapConfig(req, res) {
+  if (req.method === 'POST' && (req.body?.action === 'replace_saved_google_location' || req.query?.naver_place === '1')) return naverPlace(req, res);
   if (req.method === 'POST' && req.body?.action === 'walking_route') return walkingRoute(req, res);
   if (req.method === 'POST' && req.body?.action === 'course_recommend') return courseRecommend(req, res);
   if (req.method !== 'GET') {

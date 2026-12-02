@@ -90,6 +90,25 @@ function classification(value) {
     category:category.id,label:category.label,confidence:value.confidence};
 }
 
+function purchaseProducts(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  return value.slice(0, 3).flatMap(product => {
+    if (!product || typeof product !== 'object' || Array.isArray(product)) return [];
+    const name = shortText(product.name, 60), price = shortText(product.price, 24);
+    let url = '';
+    try {
+      const parsed = new URL(product.url);
+      if (['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password &&
+          parsed.hostname.includes('.') && !/(^localhost$|\.local$|\.internal$)/i.test(parsed.hostname) &&
+          parsed.href.length <= 180) url = parsed.href;
+    } catch { /* An item can contain a name or price without a purchase link. */ }
+    if ((!name && !price) || (url && seen.has(url))) return [];
+    if (url) seen.add(url);
+    return [{ name: name || '상품 정보', price, url }];
+  });
+}
+
 function sanitizeReport(report, sourceUrl, userId) {
   if (!report || typeof report !== 'object' || Array.isArray(report) ||
       !['extracted', 'needs_review', 'collection_failed', 'needs_media_or_ai',
@@ -192,8 +211,10 @@ function sanitizeReport(report, sourceUrl, userId) {
   const hasSummary = !!optionalText(report.ai_title, 160) && !!optionalText(report.ai_summary, 800);
   const status = contentKind === 'unknown' && ['extracted', 'needs_review'].includes(report.status) && !hasSummary
     ? 'needs_media_or_ai' : report.status;
+  const classified = classification(report.classification);
+  const products = hasExtractedData ? purchaseProducts(report.products) : [];
   return { user_id: userId, source_url: sourceUrl, content_kind: contentKind,
-    classification: classification(report.classification),
+    classification: products.length ? { ...classified, products } : classified,
     status, ai_title: optionalText(report.ai_title, 160),
     ai_summary: optionalText(report.ai_summary, 800),
     author_username: optionalText(report.author_username, 64),

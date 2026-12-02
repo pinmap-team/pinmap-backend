@@ -548,6 +548,17 @@ test('Decision classification persists only validated enums and bounded confiden
   assert.equal(handler.sanitizeReport({...report,classification:openai},post,userId).classification.source,'openai_decisions');
 });
 
+test('purchase items from extractor are bounded and stored with account classification', () => {
+  const row=handler.sanitizeReport({...report,products:[
+    {name:'린넨 셔츠',price:'39,000원',url:'https://shop.example/shirt'},
+    {name:'위험한 링크',price:'',url:'javascript:alert(1)'}
+  ]},post,userId);
+  assert.deepEqual(row.classification.products,[
+    {name:'린넨 셔츠',price:'39,000원',url:'https://shop.example/shirt'},
+    {name:'위험한 링크',price:'',url:''}
+  ]);
+});
+
 test('a summarized post without places or events keeps its category and completed status', () => {
   const summary={source_url:post,status:'extracted',places:[],events:[],map_locations:[],
     ai_title:'15분 바질 파스타',ai_summary:'바질 파스타의 재료와 조리 순서를 소개해요.',

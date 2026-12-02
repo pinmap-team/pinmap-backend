@@ -38,6 +38,7 @@ from decisions import enabled as decisions_enabled, classify as classify_content
 from runtime_keys import get_key, settings_with_keys
 from caption_policy import caption_coverage
 from post_gallery import attach_post_gallery
+from product_extraction import extract_products
 
 HERE = Path(__file__).resolve().parent
 ENTRY = 'your_instagram_activity/saved/saved_posts.json'
@@ -1277,6 +1278,7 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
     if progress:
         progress(7, '콘텐츠 분류 완료')
     context['counts']['classification_source'] = classification.get('source')
+    products = extract_products(caption, rows, ai_title, classification.get('category'))
     content_kind = ('mixed' if places and events else 'place' if places else 'event' if events else 'unknown')
     return {'post_id': post_id, 'source_url': post['source_url'], 'status': status,
             'ai_title': ai_title, 'ai_summary': ai_summary,
@@ -1284,7 +1286,7 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
             'author_profile_data_url': post.get('author_profile_data_url'),
             'route': route, 'content_kind': content_kind, 'classification': classification, 'events': events,
             'media_files': [p.name for p in files], 'places': places,
-            'map_locations': map_locations, 'observed_text': observed_text, 'screen_text': screen_text,
+            'map_locations': map_locations, 'products': products, 'observed_text': observed_text, 'screen_text': screen_text,
             'audio_transcripts': audio_transcripts, 'notes': notes}
 
 
@@ -1510,6 +1512,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
     if progress:
         progress(7, '콘텐츠 분류 완료')
     counts['classification_source'] = classification.get('source')
+    products = extract_products(caption, [], ai_title, classification.get('category'))
     complete = (ai_title and ai_summary and not counts['ai_media_chunk_failures']
                 and not counts['ai_media_images_skipped'] and not counts.get('ai_summary_failed'))
     status = 'extracted' if complete else 'needs_media_or_ai'
@@ -1520,7 +1523,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
             'author_profile_data_url': post.get('author_profile_data_url'),
             'route': 'ai_api', 'content_kind': content_kind, 'classification': classification,
             'events': events, 'media_files': [path.name for path in files], 'places': places,
-            'map_locations': map_locations, 'observed_text': [], 'screen_text': [],
+            'map_locations': map_locations, 'products': products, 'observed_text': [], 'screen_text': [],
             'audio_transcripts': transcripts, 'notes': notes}
 
 

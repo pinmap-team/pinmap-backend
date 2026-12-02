@@ -38,7 +38,7 @@ from decisions import enabled as decisions_enabled, classify as classify_content
 from runtime_keys import get_key, settings_with_keys
 from caption_policy import caption_coverage
 from post_gallery import attach_post_gallery
-from product_extraction import extract_products
+from product_extraction import SHOPPING, extract_products
 
 HERE = Path(__file__).resolve().parent
 ENTRY = 'your_instagram_activity/saved/saved_posts.json'
@@ -1296,7 +1296,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
     counts = context.setdefault('counts', {})
     caption = '' if ignore_caption else post.get('caption', '')
     files = media_files(media_root, post['post_id'])
-    notes, places, events, summaries = [], [], [], []
+    notes, places, events, summaries, product_rows = [], [], [], [], []
     settings = ai_settings()
     provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
@@ -1412,6 +1412,15 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
             events.extend({**event, 'needs_review': False, 'notes': []}
                           for event in new_events if event.get('start_date') and not event.get('notes'))
             summaries.append((bundle['title'], bundle['summary']))
+        # The AI-only route normally skips OCR. Read a bounded visual sample only
+        # when the caption or model description indicates a shopping post.
+        if images and SHOPPING.search('\n'.join([caption] + [part for pair in summaries for part in pair])):
+            count = min(6, len(images))
+            sample = [images[round(index * (len(images) - 1) / max(1, count - 1))]
+                      for index in range(count)]
+            with measure_stage(context, 'product_ocr'):
+                product_rows, _ = ocr_images(sample)
+            counts['product_ocr_images'] = count
         merged_places = {}
         for place in places:
             place_key = (normalized_place_name(place.get('name')), normalized_place_name(place.get('address')))
@@ -1512,7 +1521,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
     if progress:
         progress(7, '콘텐츠 분류 완료')
     counts['classification_source'] = classification.get('source')
-    products = extract_products(caption, [], ai_title, classification.get('category'))
+    products = extract_products(caption, product_rows, ai_title, classification.get('category'))
     complete = (ai_title and ai_summary and not counts['ai_media_chunk_failures']
                 and not counts['ai_media_images_skipped'] and not counts.get('ai_summary_failed'))
     status = 'extracted' if complete else 'needs_media_or_ai'

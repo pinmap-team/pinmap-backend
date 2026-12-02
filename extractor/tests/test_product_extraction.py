@@ -20,3 +20,8 @@ class ProductExtractionTests(unittest.TestCase):
                    'https://www.instagram.com/p/abc/\nhttps://shop.example.com/cup')
         self.assertEqual([item['url'] for item in extract_products(caption, category='shopping')],
                          ['https://shop.example.com/cup'])
+
+    def test_reads_product_details_from_image_text(self):
+        rows=[{'lines':['상품명: 울 코트','가격 129,000원','https://shop.example.com/coat']}]
+        self.assertEqual(extract_products('', rows, category='shopping'), [{
+            'name':'울 코트','price':'129,000원','url':'https://shop.example.com/coat'}])

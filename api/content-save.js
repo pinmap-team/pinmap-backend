@@ -5,6 +5,7 @@ const { getKey } = require('../config/keys.cjs');
 const { supabaseConfig, bearerToken, authenticatedUser } = require('./content-extract');
 const { randomUUID } = require('node:crypto');
 const { domesticGoogleLocation } = require('../lib/map-region.cjs');
+const summaryTitle = require('../lib/summary-title.cjs');
 
 const MAX_REQUEST_BYTES = 4096;
 const MAX_CAPTURE_REQUEST_BYTES = 3 * 1024 * 1024;
@@ -14,7 +15,7 @@ const MAX_DATABASE_RESPONSE_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGE_LENGTH = 410000;
 const MAX_MAP_IMAGE_LENGTH = 125000;
 const MAX_MAP_IMAGE_TOTAL = 500000;
-const SELECT = 'id,user_id,source_url,content_kind,classification,status,ai_title,ai_summary,author_username,' +
+const SELECT = 'id,user_id,source_url,content_kind,classification,status,ai_title,ai_summary,ai_summary_title,author_username,' +
   'author_profile_data_url,cover_data_url,gallery_images,places,events,map_locations,extraction_notes,' +
   'media_warnings,created_at,updated_at';
 
@@ -510,6 +511,7 @@ module.exports = async function contentSave(req, res) {
           '게시물 분석 서버가 응답하지 않아 링크만 저장했습니다.'
     ] }, payload.url, auth.userId);
   }
+  row.ai_summary_title = await summaryTitle.generate(row);
   const saved = await upsertContent(storage, row);
   await Billing.finish(reservation, saved.status===200 && ['extracted','needs_review'].includes(row.status) && !!row.ai_summary);
   if (saved.status !== 200) {

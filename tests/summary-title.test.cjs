@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {generate,validTitle} = require('../lib/summary-title.cjs');
+const {generate,validTitle,titleWidth} = require('../lib/summary-title.cjs');
 const {backfill} = require('../lib/summary-title-backfill');
 const handler = require('../lib/summary-title-backfill');
 const row={id:'saved-1',user_id:'user-1',ai_title:'2027 장수트레일레이스 개최',
@@ -15,7 +15,19 @@ test('summary headings reject repeated content titles, ungrounded numbers and ma
   assert(!validTitle('2027 장수트레일레이스 개최 핵심 정보',row.ai_title,row.ai_summary));
   assert(!validTitle('100km 코스로 달리는 레이스',row.ai_title,row.ai_summary));
   assert(!validTitle('<script>레이스</script>',row.ai_title,row.ai_summary));
-  assert(validTitle('5km부터 70km까지 선택하는 코스',row.ai_title,row.ai_summary));
+  assert(validTitle('5~70km 코스 선택',row.ai_title,row.ai_summary));
+});
+test('headings obey the mobile width budget without truncating words',async()=>{
+  assert.equal(titleWidth('가'.repeat(15)),30);
+  assert(!validTitle('가'.repeat(16),row.ai_title,row.ai_summary));
+  assert(!validTitle('W'.repeat(16),row.ai_title,row.ai_summary));
+  assert(!validTitle('w'.repeat(16),row.ai_title,row.ai_summary));
+  assert(!validTitle('코스 선택…',row.ai_title,row.ai_summary));
+  assert(!validTitle('코스 선택...',row.ai_title,row.ai_summary));
+  let calls=0;
+  const heading=await generate(row,{key:'test',fetcher:async()=>output(++calls<3
+    ? '70km부터 5km 키즈 코스까지 다양한 거리 선택 가능':'5~70km 코스 선택')});
+  assert.equal(calls,3);assert.equal(heading,'5~70km 코스 선택');
 });
 test('generation retries repeated titles and requires exact description evidence',async()=>{
   let calls=0;
@@ -23,14 +35,14 @@ test('generation retries repeated titles and requires exact description evidence
     assert.equal(options.headers['x-goog-api-key'],'test-key');
     const prompt=JSON.parse(options.body).contents[0].parts[0].text;
     assert(prompt.includes('단순히 바꿔 쓰지'));
-    return output(++calls===1?row.ai_title:'5km부터 70km까지 선택하는 코스');
+    return output(++calls===1?row.ai_title:'5~70km 코스 선택');
   }});
-  assert.equal(calls,2);assert.equal(title,'5km부터 70km까지 선택하는 코스');
+  assert.equal(calls,2);assert.equal(title,'5~70km 코스 선택');
   assert.equal(await generate(row,{key:'test',fetcher:async()=>output('무료로 즐기는 레이스','무료 참가')}),null);
   assert.equal(await generate(row,{key:'test',fetcher:async()=>{throw Error('timeout');}}),null);
 });
 test('backfill changes only the heading with account and concurrent-edit guards',async()=>{
-  const title='5km부터 70km까지 선택하는 코스';let writes=0;
+  const title='5~70km 코스 선택';let writes=0;
   const result=await backfill({origin:'https://example.test',secret:'server-secret'},0,{
     generator:async()=>title,fetcher:async(url,options)=>{
       if(!options.method)return reply([row]);
@@ -47,9 +59,9 @@ test('backfill changes only the heading with account and concurrent-edit guards'
 test('backfill skips absent descriptions and existing headings, and reports conflicting edits',async()=>{
   const options={generator:async()=>{throw Error('must not call');},fetcher:async()=>reply([{...row,ai_summary:null}])};
   assert.equal((await backfill({origin:'https://example.test'},0,options)).reason,'no_description');
-  options.fetcher=async()=>reply([{...row,ai_summary_title:'5km부터 70km까지 선택하는 코스'}]);
+  options.fetcher=async()=>reply([{...row,ai_summary_title:'5~70km 코스 선택'}]);
   assert.equal((await backfill({origin:'https://example.test'},0,options)).reason,'already_generated');
-  assert.equal((await backfill({origin:'https://example.test'},0,{generator:async()=> '5km부터 70km까지 선택하는 코스',
+  assert.equal((await backfill({origin:'https://example.test'},0,{generator:async()=> '5~70km 코스 선택',
     fetcher:async(u,o)=>reply(o.method?[]:[row])})).reason,'content_changed');
 });
 test('maintenance endpoint requires the server token and bounded pagination',async()=>{

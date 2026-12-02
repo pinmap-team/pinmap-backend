@@ -62,6 +62,18 @@ const report = {
     evidence:{quote:'raw long OCR'}}]
 };
 
+test('new domestic Google Places coordinates are not saved while overseas places remain', () => {
+  const domestic={name:'서울 카페',address:'서울 마포구',coordinates:{lat:37.55,lng:126.92},coordinate_source:'google_places'};
+  const conflicting={name:'주소는 서울',address:'서울 마포구',coordinates:{lat:35.68,lng:139.69},coordinate_source:'google_places'};
+  const overseas={name:'Tokyo Cafe',address:'Tokyo, Japan',coordinates:{lat:35.68,lng:139.69},coordinate_source:'google_places'};
+  const row=handler.sanitizeReport({...report,places:[domestic,conflicting,overseas],map_locations:[domestic,conflicting,overseas]},post,userId);
+  assert.equal(row.places[0].coordinates,null);
+  assert.equal(row.places[1].coordinates,null);
+  assert.deepEqual(row.places[2].coordinates,overseas.coordinates);
+  assert.deepEqual(row.map_locations.map(place=>place.name),['Tokyo Cafe']);
+  assert(row.media_warnings.some(warning=>warning.code==='domestic_google_location_omitted'));
+});
+
 test('unlocated places retain distinct scene covers within the shared image budget', () => {
   const images=['data:image/jpeg;base64,QUFB','data:image/jpeg;base64,QkJC'];
   const row=handler.sanitizeReport({...report,places:[

@@ -1,6 +1,7 @@
 const {supabaseConfig,bearerToken,authenticatedUser}=require('./content-extract');
 const store=require('../lib/saved-photo-store');
 const {getKey}=require('../config/keys.cjs');
+const {domesticLocation}=require('../lib/map-region.cjs');
 const UUID=/^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
 module.exports=async(req,res)=>{
  if(req.query?.gallery==='1')return require('../lib/content-gallery-handler')(req,res);
@@ -18,6 +19,7 @@ module.exports=async(req,res)=>{
   const loc=row.map_locations?.[body.location_index];if(!loc)return res.status(404).json({error:'not_found'});
   if(loc.image_data_url)return res.status(200).json({source:'post',url:loc.image_data_url,attributions:[]});
   if(row.cover_data_url)return res.status(200).json({source:'post',url:row.cover_data_url,attributions:[]});
+  if(domesticLocation(loc))return res.status(404).json({error:'photo_not_found'});
   // Google Places photos cannot accompany a non-Google basemap. A saved post
   // image remains the first choice; otherwise keep the neutral placeholder.
   if((process.env.NAVER_MAP_CLIENT_ID||'').trim())return res.status(404).json({error:'photo_not_found'});

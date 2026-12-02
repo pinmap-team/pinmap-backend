@@ -2,6 +2,7 @@
 const store=require('../lib/saved-photo-store');
 const {getKey}=require('../config/keys.cjs');
 const {authorized}=require('../lib/maintenance-auth');
+const {domesticLocation}=require('../lib/map-region.cjs');
 module.exports=async(req,res)=>{
  if(req.query?.gallery==='1')return require('../lib/gallery-backfill-handler')(req,res);
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -17,7 +18,7 @@ module.exports=async(req,res)=>{
   const {resolveGooglePlace,validPlaceId}=await import('../lib/google-place-photo.mjs');
   let changed=false;
   for(let i=start;i<end;i++){
-   const loc=locations[i];if(loc.image_data_url||validPlaceId(loc.google_place_id)){stats.skipped++;continue;}
+   const loc=locations[i];if(domesticLocation(loc)||loc.image_data_url||validPlaceId(loc.google_place_id)){stats.skipped++;continue;}
    stats.checked++;
    // A provider outage fails the batch rather than marking the place as absent.
    const place=await resolveGooglePlace(loc,{key});

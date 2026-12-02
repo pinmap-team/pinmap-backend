@@ -21,6 +21,7 @@ test('headings obey the mobile width budget without truncating words',async()=>{
   assert.equal(titleWidth('가'.repeat(15)),30);
   assert(!validTitle('가'.repeat(16),row.ai_title,row.ai_summary));
   assert(!validTitle('W'.repeat(16),row.ai_title,row.ai_summary));
+  assert(!validTitle('w'.repeat(16),row.ai_title,row.ai_summary));
   assert(!validTitle('코스 선택…',row.ai_title,row.ai_summary));
   assert(!validTitle('코스 선택...',row.ai_title,row.ai_summary));
   let calls=0;

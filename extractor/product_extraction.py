@@ -2,7 +2,7 @@
 import re
 from urllib.parse import urlparse
 
-SHOPPING = re.compile(r'상품|제품|구매|주문|판매|쇼핑|가격|스토어|shop|buy|product|₩|원\b', re.I)
+SHOPPING = re.compile(r'상품|제품|구매|주문|판매|쇼핑|가격|스토어|패션|의류|셔츠|드레스|신발|shop|buy|product|shirt|shoes|₩|원\b', re.I)
 NAME = re.compile(r'(?:상품명|제품명|제품|상품|product(?: name)?)\s*[:：]\s*(.{2,80})', re.I)
 PRICE = re.compile(r'(?:₩\s*|KRW\s*|가격\s*[:：]?\s*)([0-9][0-9,]{2,})(?:\s*원)?|([0-9][0-9,]{2,})\s*원', re.I)
 URL = re.compile(r'https?://[^\s<>"\']+|www\.[^\s<>"\']+', re.I)

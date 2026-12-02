@@ -4,6 +4,7 @@ const { extractionRequest, extractorConfig, forwardExtraction, forwardExtraction
 const { getKey } = require('../config/keys.cjs');
 const { supabaseConfig, bearerToken, authenticatedUser } = require('./content-extract');
 const { randomUUID } = require('node:crypto');
+const { domesticGoogleLocation } = require('../lib/map-region.cjs');
 
 const MAX_REQUEST_BYTES = 4096;
 const MAX_CAPTURE_REQUEST_BYTES = 3 * 1024 * 1024;
@@ -111,7 +112,7 @@ function sanitizeReport(report, sourceUrl, userId) {
   const places = placeRows
     .map(place => ({ name: optionalText(place.name, 120), address: optionalText(place.address, 240),
       area_hint: optionalText(place.area_hint, 100), source: optionalText(place.source, 40),
-      coordinates: coordinates(place.coordinates), needs_review: place.needs_review !== false,
+      coordinates: domesticGoogleLocation(place) ? null : coordinates(place.coordinates), needs_review: place.needs_review !== false,
       map_lookup: { status: optionalText(place.map_lookup?.status, 40) },
       evidence: evidence(place.evidence) }));
   const events = rawEvents.slice(0, 40).filter(event => event && typeof event === 'object')
@@ -135,6 +136,10 @@ function sanitizeReport(report, sourceUrl, userId) {
   let mapImageTotal = 0;
   const mapLocations = rawLocations.slice(0, 40).filter(location => location && typeof location === 'object')
     .flatMap(location => {
+      if (domesticGoogleLocation(location)) {
+        warnings.push(warning('domestic_google_location_omitted', '국내 장소는 네이버에서 위치가 확인될 때 지도에 표시합니다.', location.name));
+        return [];
+      }
       const point = coordinates(location.coordinates);
       if (!point) {
         warnings.push(warning('invalid_map_location', '지도 좌표 형식이 잘못되어 위치를 저장하지 못했습니다.', location.name));

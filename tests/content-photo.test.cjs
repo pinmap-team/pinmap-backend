@@ -50,6 +50,19 @@ test('Naver map configuration does not fetch a Google Places photo',async()=>{
  try{const r=response();await handler({method:'POST',headers:{authorization:'Bearer '+'t'.repeat(40)},body:{content_id:id,location_index:0}},r);assert.equal(r.code,404);assert.equal(r.body.error,'photo_not_found');}
  finally{global.fetch=oldFetch;process.env=oldEnv;}
 });
+test('a saved Korean place never requests a Google photo even without Naver configuration',async()=>{
+ const oldEnv={...process.env},oldFetch=global.fetch;
+ Object.assign(process.env,{SUPABASE_URL:'https://test.supabase.co',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test',SUPABASE_SECRET_KEY:'sb_secret_abcdefghijk',GOOGLE_MAPS_SERVER_KEY:'secret'});
+ delete process.env.NAVER_MAP_CLIENT_ID;
+ global.fetch=async url=>{
+  const target=String(url);
+  if(target.includes('/auth/v1/user'))return Response.json({id:user,is_anonymous:false});
+  if(target.includes('/rest/v1/'))return Response.json([{id,user_id:user,updated_at:'2026-01-01',map_locations:[{name:'서울 카페',coordinates:{lat:37.55,lng:126.92}}]}]);
+  throw Error('Google Places must not be queried for a Korean place');
+ };
+ try{const r=response();await handler({method:'POST',headers:{authorization:'Bearer '+'t'.repeat(40)},body:{content_id:id,location_index:0}},r);assert.equal(r.code,404);assert.equal(r.body.error,'photo_not_found');}
+ finally{global.fetch=oldFetch;process.env=oldEnv;}
+});
 test('another account cannot retrieve a photo even if storage responds with an unrelated row',async()=>{
  const oldEnv={...process.env},oldFetch=global.fetch;
  Object.assign(process.env,{SUPABASE_URL:'https://test.supabase.co',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_test',SUPABASE_SECRET_KEY:'sb_secret_abcdefghijk',GOOGLE_MAPS_SERVER_KEY:'secret'});

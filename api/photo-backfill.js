@@ -4,6 +4,7 @@ const {getKey}=require('../config/keys.cjs');
 const {authorized}=require('../lib/maintenance-auth');
 const {domesticLocation}=require('../lib/map-region.cjs');
 module.exports=async(req,res)=>{
+ if(req.query?.summary==='1')return require('../lib/summary-title-backfill')(req,res);
  if(req.query?.gallery==='1')return require('../lib/gallery-backfill-handler')(req,res);
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  if(req.method!=='POST')return res.status(405).json({error:'method_not_allowed'});

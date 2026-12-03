@@ -214,3 +214,12 @@ Apply `database/010_summary_title.sql` before deployment. `ai_title` identifies 
 Existing records can be updated one at a time with server-token-authenticated `POST /api/photo-backfill?summary=1` and `{ "offset": 0 }`. Pagination is ordered by record ID. The maintenance operation writes only `ai_summary_title`, preserves both timestamps and all other saved data, and guards against concurrent changes. Records without descriptions are skipped. A rerun keeps valid headings.
 
 Summary headings must fit a conservative single-line mobile width budget: at most 30 units (Korean/non-ASCII glyphs 2, Latin capitals 1.5, wide capitals/symbols 2, other ASCII 1, spaces 0.6). The generator requests a concise 10–15 Korean-character-sized phrase, rejects over-budget or ellipsis-containing responses, and regenerates up to three times rather than truncating. Running the existing summary maintenance mode also rewrites older headings that exceed the new budget.
+
+
+## 계정 목록의 전송량과 재사용
+
+성공한 `GET /api/content-save` 응답은 `private, no-cache, max-age=0, must-revalidate`와 소유자 및 실제 전체 응답에 결합된 ETag를 반환한다. 매 요청마다 토큰과 소유권을 검증한 뒤 `If-None-Match`가 현재 응답과 같을 때만 본문 없는 304를 보낸다. CDN과 Vercel CDN은 `no-store`로 사용자 데이터를 공유 캐시에 저장하지 않는다. 실패 응답과 쓰기 요청도 `no-store`다. 갤러리 보완이 updated_at을 바꾸지 않아도 실제 이미지가 달라지면 새 응답을 보낸다.
+
+새 클라이언트는 `media=dedupe`로 같은 페이지에 반복되는 이미지 바이트를 한 번만 전송하도록 협상한다. `media` 배열과 `{$pinmapMedia: index}` 참조를 원본 문자열로 복원한다. 중복 없는 응답은 원래 형식을 유지하고, 이 옵션을 보내지 않는 기존 클라이언트도 원래 전체 응답을 받는다. 저장된 이미지나 DB 스키마는 변경하지 않는다.
+
+로컬 검증: 웹 282개, 백엔드 Node 100개·Python 158개, 별도 서비스 46개 검사 통과. 로그인 브라우저에서 129개 게시물의 첫 본문 28,476,199바이트가 재접속 시 67개 모두 304 응답으로 재사용됐다(본문 0바이트, 인증·헤더 트래픽은 남음). 운영 표본의 원본 사진과 메타데이터가 완전히 복원됨을 확인했다. 이 결과는 운영 API를 인증된 원본으로 사용하는 로컬 전송 계층에서 측정한 것으로 공개 배포 후에도 조건부 요청을 검증한다.

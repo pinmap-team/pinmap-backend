@@ -603,3 +603,36 @@ test('post gallery preserves ordered unique valid images and enforces a total bu
  const bounded=handler.sanitizeReport({...report,gallery_images:Array.from({length:20},(_,i)=>large+Buffer.from(String(i)).toString('base64'))},post,userId);
  assert(bounded.gallery_images.reduce((sum,x)=>sum+x.length,0)<=600000);
 });
+
+test('GET revalidates privately after authentication, returns no body for unchanged pages and detects image-only updates', async () => {
+  const restore=configure(), oldFetch=global.fetch;
+  let allowed=true, owner=userId, reads=0;
+  const row={id:'one',user_id:userId,source_url:post,updated_at:'same',
+    cover_data_url:'data:image/jpeg;base64,AAAA',gallery_images:['data:image/jpeg;base64,AAAA']};
+  try {
+    global.fetch=async url=>{
+      if(String(url).endsWith('/auth/v1/user'))return reply({id:owner,is_anonymous:false},allowed?200:401);
+      reads++;return reply([{...row,user_id:owner}]);
+    };
+    const get=async etag=>{
+      const response=res();response.end=()=>{response.ended=true;return response;};
+      await handler({...req('GET',undefined,etag?{'if-none-match':etag}:{}),query:{limit:'2',offset:'0',media:'dedupe'}},response);
+      return response;
+    };
+    let response=await get();
+    const tag=response.headers.ETag;
+    assert.equal(response.code,200);
+    assert.match(response.headers['Cache-Control'],/^private, no-cache/);
+    assert.equal(response.headers['Vercel-CDN-Cache-Control'],'no-store');
+    assert.equal(response.headers.Vary,'Authorization');
+    assert.deepEqual(response.body.media,['data:image/jpeg;base64,AAAA']);
+    assert.deepEqual(response.body.items[0].cover_data_url,{$pinmapMedia:0});
+    response=await get(tag);
+    assert.equal(response.code,304);assert.equal(response.ended,true);assert.equal(response.body,undefined);
+    row.gallery_images.push('data:image/jpeg;base64,QkJC');
+    response=await get(tag);assert.equal(response.code,200);assert.notEqual(response.headers.ETag,tag);
+    owner='123e4567-e89b-42d3-a456-426614174001';response=await get(tag);assert.equal(response.code,200);assert.notEqual(response.headers.ETag,tag);
+    const before=reads;allowed=false;response=await get(tag);
+    assert.equal(response.code,401);assert.equal(response.headers['Cache-Control'],'no-store');assert.equal(reads,before);
+  } finally {global.fetch=oldFetch;restore();}
+});

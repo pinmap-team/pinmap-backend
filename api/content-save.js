@@ -6,6 +6,7 @@ const { supabaseConfig, bearerToken, authenticatedUser } = require('./content-ex
 const { randomUUID } = require('node:crypto');
 const { domesticGoogleLocation } = require('../lib/map-region.cjs');
 const summaryTitle = require('../lib/summary-title.cjs');
+const listTransfer = require('../lib/content-list-transfer');
 
 const MAX_REQUEST_BYTES = 4096;
 const MAX_CAPTURE_REQUEST_BYTES = 3 * 1024 * 1024;
@@ -448,8 +449,9 @@ module.exports = async function contentSave(req, res) {
     error: auth.status === 503 ? 'auth_unavailable' : 'authentication_required' });
   if (req.method === 'GET') {
     const listed = await listContent(storage, auth.userId, query);
-    return res.status(listed.status).json(listed.status === 200
-      ? { items: listed.items, next_offset: listed.next_offset } : { error: listed.error });
+    if (listed.status !== 200) return res.status(listed.status).json({ error: listed.error });
+    const full = { items: listed.items, next_offset: listed.next_offset };
+    return listTransfer.sendList(req, res, auth.userId, full);
   }
   if (req.method === 'DELETE') {
     const removed = await deleteContent(storage, auth.userId, payload.url);

@@ -636,3 +636,21 @@ test('GET revalidates privately after authentication, returns no body for unchan
     assert.equal(response.code,401);assert.equal(response.headers['Cache-Control'],'no-store');assert.equal(reads,before);
   } finally {global.fetch=oldFetch;restore();}
 });
+
+test('sync references require valid authentication and owned rows even when client knows a version', async()=>{
+ const restore=configure(),oldFetch=global.fetch;
+ const row={id:'one',user_id:userId,cover_data_url:'data:image/jpeg;base64,AAAA'};
+ const {recordVersion}=require('../lib/content-list-transfer');
+ const version=recordVersion(userId,row);let authenticated=true,foreign=false,reads=0;
+ try{
+  global.fetch=async url=>{
+   if(String(url).endsWith('/auth/v1/user'))return reply(user,authenticated?200:401);
+   reads++;return reply([{...row,user_id:foreign?'another':userId}]);
+  };
+  const get=async()=>{const response=res();await handler({...req('GET'),query:{media:'sync',known:version}},response);return response;};
+  let response=await get();assert.equal(response.code,200);assert.deepEqual(response.body.items,[{$pinmapRecord:version}]);
+  assert.equal(response.headers['Vercel-CDN-Cache-Control'],'no-store');
+  const before=reads;authenticated=false;response=await get();assert.equal(response.code,401);assert.equal(reads,before);
+  authenticated=true;foreign=true;response=await get();assert.equal(response.code,503);assert.equal(response.body.items,undefined);
+ }finally{global.fetch=oldFetch;restore();}
+});

@@ -21,6 +21,20 @@ class CourseRecommendationTests(unittest.TestCase):
                                     'place_ids': [p['id'] for p in self.places]})}]}]})
         self.assertEqual(result['place_ids'], [p['id'] for p in self.places])
 
+    def test_preferences_are_in_model_prompt(self):
+        captured = []
+        def ask(request):
+            captured.append(json.loads(request.data))
+            return {'status': 'completed', 'output': [{'content': [{'type': 'output_text',
+                'text': json.dumps({'title': '오후 코스', 'reason': '카페 방문',
+                                    'place_ids': [p['id'] for p in self.places]})}]}]}
+        recommend_course({'places': self.places, 'count': 3, 'theme': '',
+                          'categories': ['cafe'], 'start_time': '14:30', 'end_time': '18:00'}, self.settings, ask)
+        prompt = captured[0]['input'][0]['content'][0]['text']
+        self.assertIn('"categories": ["cafe"]', prompt)
+        self.assertIn('"start_time": "14:30"', prompt)
+        self.assertIn('"end_time": "18:00"', prompt)
+
     def test_rejects_invented_place(self):
         with self.assertRaises(RuntimeError):
             recommend_course({'places': self.places, 'count': 3, 'theme': ''}, self.settings,

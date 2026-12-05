@@ -231,3 +231,11 @@ Summary headings must fit a conservative single-line mobile width budget: at mos
 웹은 브라우저 IndexedDB에서 소유자별로 원본을 보관하고, 로그인 검증 이후에만 해당 계정 버전을 조회한다. 캐시를 읽을 때 소유자와 실제 데이터 해시를 다시 확인한다. TTL 7일, 전체 최대 256개·100MiB이며 저장 불가/용량 초과 시에도 원본 응답을 표시한다. 서버에서 삭제한 게시물은 목록 응답에 없으므로 캐시만으로 다시 노출하지 않는다. 공유 CDN에는 개인 데이터를 저장하지 않는다. API와 웹을 함께 배포해야 새 절감이 적용된다.
 
 129개 실계정 원본의 읽기 전용 비교: 기존 실제 목록 응답 본문 28,476,168B, 최초 sync 28,480,208B, 보관된 129개 재사용 11,448B. 새 게시물 하나를 맨 앞에 넣는 메모리 시뮬레이션에서 기존 페이지 방식 28,680,770B → sync 148,282B(99.48% 감소). 본문 하나 변경 시 548,372B. 모든 원본 레코드와 사진을 정확히 복원했다. 실제 계정에는 추가/수정/삭제하지 않았다. 헤더·요청 URL·DB 읽기·처음 방문한 기기의 다운로드는 남으며, 이는 Vercel 대시보드 청구량이나 향후 정지 방지를 보장하는 수치가 아니다.
+
+### Course recommendation preferences (2026-12-05)
+
+`course_recommend` accepts `categories` (unique catalog IDs), `start_time` and `end_time` (`HH:mm`, same day), alongside `place_ids`, `count` (3–5) and `theme`. Supply all three preference fields together. Each selected category must be represented, and the window must allow at least 30 minutes per stop. The API returns `stop_times` as suggested evenly spaced visit times; these do not verify opening hours or travel duration.
+
+Saved-place reads use the same server-only storage configuration as content-save, with an authenticated user filter and returned owner validation. Unknown or other users' places cannot be sent to the model. Deploy the API and extractor with the frontend together.
+
+Local verification: 107 Node tests and 159 Python tests passed. A real AI call using saved places obtained through the authenticated content API completed in 4.2 seconds for food/cafe, 14:30–18:00, three stops. This tested the modified local extractor and recommendation result validation against the real provider, not the deployed API/billing path. No course was saved by this check.

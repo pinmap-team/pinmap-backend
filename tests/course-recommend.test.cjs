@@ -120,3 +120,9 @@ test('categories without enough owned places never call AI',async()=>{
 test('storage response belonging to another user is rejected',async()=>{
  await assert.rejects(()=>handler.ownedPlaces({origin:'https://example.supabase.co',secret:'server-only'},token,userId,placeIds,async()=>json([{...record,user_id:'another-user'}])),/saved_places_unavailable/);
 });
+
+test('place indexes match account UI after unlocated entries are removed',async()=>{
+ const mixed={...record,map_locations:[{name:'위치 미확인'},...record.map_locations]};
+ const result=await handler.ownedPlaces({origin:'https://example.supabase.co',secret:'server-only'},token,userId,placeIds,async()=>json([mixed]));
+ assert.deepEqual(result.map(p=>p.name),['장소 0','장소 1','장소 2']);
+});

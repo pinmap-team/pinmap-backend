@@ -126,3 +126,10 @@ test('place indexes match account UI after unlocated entries are removed',async(
  const result=await handler.ownedPlaces({origin:'https://example.supabase.co',secret:'server-only'},token,userId,placeIds,async()=>json([mixed]));
  assert.deepEqual(result.map(p=>p.name),['장소 0','장소 1','장소 2']);
 });
+
+test('authenticated account JWT may exceed 8KB while retaining a finite bound',()=>{
+ const {bearerToken}=require('../api/content-extract');
+ const token='a'.repeat(8724);assert.equal(bearerToken('Bearer '+token),token);
+ assert.equal(bearerToken('Bearer '+'a'.repeat(32769)),null);
+ assert.equal(bearerToken('Bearer invalid token'),null);
+});

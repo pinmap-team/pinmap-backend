@@ -9,7 +9,7 @@ function supabaseConfig(env = process.env) {
 }
 
 function bearerToken(value) {
-  const match = /^Bearer ([A-Za-z0-9._-]{20,8192})$/.exec(String(value || ''));
+  const match = /^Bearer ([A-Za-z0-9._-]{20,32768})$/.exec(String(value || ''));
   return match ? match[1] : null;
 }
 

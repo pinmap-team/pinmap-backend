@@ -21,6 +21,21 @@ const report = {post_id:'ig_'+target.code,source_url:target.url,status:'unavaila
 let slideBackup=null;
 let previousSlides=[];
 const collector = new BrowserCollector(profile,{headless:true});
+// The video download does not need the page, so a reel starts both together.
+// Files stay in a separate folder until the page is confirmed as public.
+const staging = path.join(mediaRoot,'download-'+target.code);
+let download=null;
+function startDownload(){
+  const stop=new AbortController(),directory=staging;
+  const downloader=process.env.PINMAP_YT_DLP_BIN || path.join(root,'.venv','bin','yt-dlp');
+  const finished=(async()=>{
+    await fs.mkdir(directory,{recursive:true,mode:0o700});
+    await exec(downloader,['--ignore-config','--retries','0','--socket-timeout','20','--max-filesize','150M',...(process.env.PINMAP_YT_DLP_COOKIES?['--cookies-from-browser',process.env.PINMAP_YT_DLP_COOKIES]:[]),'--write-info-json','-o',path.join(directory,'link-%(id)s.%(ext)s'),target.url],{timeout:180000,maxBuffer:1024*1024,signal:stop.signal});
+    return {};
+  })().catch(error=>({error}));
+  download={finished,stop};
+  return download;
+}
 function captionFromMeta(value){
   const marker = String(value||'').indexOf(': "');
   if(marker<0) return '';
@@ -28,6 +43,7 @@ function captionFromMeta(value){
   return text.replace(/\"\.?\s*$/, '');
 }
 try{
+  if(mode==='media'&&target.kind==='reel')startDownload();
   const item=await collector.collect({url:target.url});
   report.status=item.status;
   if(item.status!=='collected'){
@@ -91,9 +107,10 @@ try{
         if(/^video-frame-\d+(?:ms|s)\.(?:jpe?g|png)$/i.test(name)||/^link-slide-\d+\.jpg$/i.test(name)||/^link-[A-Za-z0-9_-]+\.(?:mp4|mov|webm|info\.json)$/i.test(name))await fs.unlink(path.join(folder,name));
       }
       if(mode==='media'&&(target.kind==='reel'||snapshot.video)){
-        const downloader=process.env.PINMAP_YT_DLP_BIN || path.join(root,'.venv','bin','yt-dlp');
         try{
-          await exec(downloader,['--ignore-config','--retries','0','--socket-timeout','20','--max-filesize','150M',...(process.env.PINMAP_YT_DLP_COOKIES?['--cookies-from-browser',process.env.PINMAP_YT_DLP_COOKIES]:[]),'--write-info-json','-o',path.join(folder,'link-%(id)s.%(ext)s'),target.url],{timeout:180000,maxBuffer:1024*1024});
+          const files=await (download||startDownload()).finished;
+          if(files.error)throw files.error;
+          for(const name of await fs.readdir(staging))await fs.rename(path.join(staging,name),path.join(folder,name));
           const names=await fs.readdir(folder);
           report.media_files=names.filter(n=>/\.(mp4|mov|webm)$/i.test(n));
           const info=names.find(n=>n.endsWith('.info.json'));
@@ -158,6 +175,10 @@ try{
   }
 }catch(error){report.notes.push(String(error.message).split('\n')[0].slice(0,200));}
 finally{
+  if(download){
+    download.stop.abort();await download.finished;
+    await fs.rm(staging,{recursive:true,force:true}).catch(()=>{});
+  }
   if(slideBackup){
     const fresh=report.media_files.filter(name=>/^link-slide-\d+\.jpg$/i.test(name));
     if(fresh.length<previousSlides.length&&!report.media_files.some(name=>/\.(mp4|mov|webm)$/i.test(name))){

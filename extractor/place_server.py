@@ -1301,7 +1301,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
     counts = context.setdefault('counts', {})
     caption = '' if ignore_caption else post.get('caption', '')
     files = media_files(media_root, post['post_id'])
-    notes, places, events, summaries, product_rows = [], [], [], [], []
+    notes, places, events, summaries = [], [], [], []
     settings = ai_settings()
     provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
@@ -1424,14 +1424,18 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                           for event in new_events if event.get('start_date') and not event.get('notes'))
             summaries.append((bundle['title'], bundle['summary']))
         # The AI-only route normally skips OCR. Read a bounded visual sample only
-        # when the caption or model description indicates a shopping post.
-        if images and SHOPPING.search('\n'.join([caption] + [part for pair in summaries for part in pair])):
+        # when the caption or model description indicates a shopping post. Only the
+        # product list needs it, so it runs while the AI APIs answer.
+        def read_products():
+            if not images or not SHOPPING.search('\n'.join([caption] + [part for pair in summaries for part in pair])):
+                return []
             count = min(6, len(images))
             sample = [images[round(index * (len(images) - 1) / max(1, count - 1))]
                       for index in range(count)]
             with measure_stage(context, 'product_ocr'):
-                product_rows, _ = ocr_images(sample)
+                rows, _ = ocr_images(sample)
             counts['product_ocr_images'] = count
+            return rows
         merged_places = {}
         for place in places:
             place_key = (normalized_place_name(place.get('name')), normalized_place_name(place.get('address')))
@@ -1476,8 +1480,9 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                              [part.get('text', '') for part in transcripts])
             with measure_stage(context, 'classification'):
                 return ai_title, ai_summary, classify_content(text, settings)
-        with ThreadPoolExecutor(max_workers=1) as description_pool:
+        with ThreadPoolExecutor(max_workers=2) as description_pool:
             description = description_pool.submit(describe_and_classify)
+            product_text = description_pool.submit(read_products)
             missing = sum(not valid_world_point(place.get('coordinates')) for place in places)
             eligible = sum(not valid_world_point(place.get('coordinates')) and
                            bool(place.get('address') or len(place.get('name') or '') >= 3) for place in places)
@@ -1531,6 +1536,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
             if progress:
                 progress(6, '장소 위치 분석 완료')
             ai_title, ai_summary, classification = description.result()
+            product_rows = product_text.result()
         notes.extend(summary_notes)
     counts['ai_pipeline_calls'] = len(chunks) + int(len(summaries) > 1) + counts['ai_geocode_calls']
     counts['ai_strategy'] = 'all_media_chunks'

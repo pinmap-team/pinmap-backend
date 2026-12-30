@@ -2,9 +2,11 @@
 """Local, place-only Instagram saved-post extraction API. No web UI."""
 import argparse
 import base64
+import copy
 import difflib
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from contextlib import contextmanager
 import html
 import hmac
@@ -33,6 +35,7 @@ from ai_input import compact_analysis_input, compact_text
 from ai_geocode import estimate_locations
 from ai_public_location import lookup_published_location
 from ocr_tesseract import read_tesseract_images
+from frame_reuse import read_media_text
 from content_ai import analyze_content
 from decisions import enabled as decisions_enabled, classify as classify_content, verify_maps
 from runtime_keys import get_key, settings_with_keys
@@ -713,18 +716,18 @@ def prepare_images(files, work, max_video_frames=120, frame_interval_seconds=0.5
     return images[:120], notes
 
 
-def ocr_images(images):
+def ocr_images(images, total_seconds=90):
     if not images:
         return [], []
     if not shutil.which('swift') or not (HERE / 'ocr.swift').is_file():
-        return read_tesseract_images(images)
+        return read_tesseract_images(images, total_seconds=total_seconds)
     try:
         result = subprocess.run(['swift', str(HERE / 'ocr.swift')] + [x['path'] for x in images],
                                 capture_output=True, text=True, timeout=240)
     except (OSError, subprocess.TimeoutExpired):
-        return read_tesseract_images(images)
+        return read_tesseract_images(images, total_seconds=total_seconds)
     if result.returncode:
-        return read_tesseract_images(images)
+        return read_tesseract_images(images, total_seconds=total_seconds)
     lookup = {x['path']: x for x in images}
     rows = []
     for line in result.stdout.splitlines():
@@ -737,7 +740,7 @@ def ocr_images(images):
                              'lines': [x['text'] for x in detections], 'detections': detections})
         except ValueError:
             continue
-    return (rows, []) if rows else read_tesseract_images(images)
+    return (rows, []) if rows else read_tesseract_images(images, total_seconds=total_seconds)
 
 
 
@@ -1193,27 +1196,24 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
     if not caption_complete and ((want_places and (not places or any(p['needs_review'] for p in places))) or want_events):
         route = 'media_and_ai'
         with tempfile.TemporaryDirectory(prefix='pinmap-place-') as temp:
-            with measure_stage(context, 'prepare_media'):
-                images, media_notes = prepare_images(files, Path(temp))
-            if progress:
-                progress(3, '사진·영상 분석 준비 완료')
+            # The audio API only needs the original file, so it need not wait for frames or OCR.
+            use_audio_api = (ai_settings().get('MULTIUSER_AI_PROVIDER') == 'openai'
+                             and any(p.suffix.lower() in VIDEO_EXT for p in files))
+            def transcribe():
+                with measure_stage(context, 'audio'):
+                    return transcribe_videos(files, Path(temp))
+            with (ThreadPoolExecutor(max_workers=1) if use_audio_api else nullcontext()) as pool:
+                audio_future = pool.submit(transcribe) if pool else None
+                with measure_stage(context, 'prepare_media'):
+                    images, media_notes = prepare_images(files, Path(temp))
+                if progress:
+                    progress(3, '사진·영상 분석 준비 완료')
+                with measure_stage(context, 'ocr'):
+                    rows, ocr_notes = read_media_text(images, ocr_images, ffmpeg_bin(), context['counts'])
+                transcripts, audio_notes = audio_future.result() if audio_future else transcribe()
             notes.extend(media_notes)
             context['counts']['ocr_images'] = len(images)
             context['counts']['image_files'] = sum(p.suffix.lower() in IMAGE_EXT for p in files)
-            if ai_settings().get('MULTIUSER_AI_PROVIDER') == 'openai' and any(p.suffix.lower() in VIDEO_EXT for p in files):
-                def transcribe_in_background():
-                    with measure_stage(context, 'audio'):
-                        return transcribe_videos(files, Path(temp))
-                with ThreadPoolExecutor(max_workers=1) as pool:
-                    audio_future = pool.submit(transcribe_in_background)
-                    with measure_stage(context, 'ocr'):
-                        rows, ocr_notes = ocr_images(images)
-                    transcripts, audio_notes = audio_future.result()
-            else:
-                with measure_stage(context, 'ocr'):
-                    rows, ocr_notes = ocr_images(images)
-                with measure_stage(context, 'audio'):
-                    transcripts, audio_notes = transcribe_videos(files, Path(temp))
             if progress:
                 progress(4, '화면 글자·음성 분석 완료')
             context['ocr_rows'] = rows
@@ -1252,31 +1252,36 @@ def extract_one(post, media_root=None, ignore_caption=False, content_types=('pla
         progress(5, 'AI 콘텐츠 분석 완료')
     if places and events:
         places = without_event_title_places(places, events)
-    if want_places:
-        theme = place_search_keyword(caption + ' ' + ' '.join(line for row in rows[:2] for line in row['lines'])) if route == 'media_and_ai' else place_search_keyword(caption)
-        for place in places:
-            quote = (place.get('evidence') or {}).get('quote', '')
-            if not place.get('search_keyword'):
-                place['search_keyword'] = place_search_keyword(quote) or theme
-            if not place.get('area_hint') and place.get('name') and place['name'] in quote:
-                area = re.search(r'\(([^()]{2,18})\)', quote)
-                if area:
-                    place['area_hint'] = area.group(1).strip()
-        with measure_stage(context, 'map_lookup'):
-            notes.extend(resolve_missing_addresses(places, caption))
+    classification_text = '\n'.join([caption, ai_title or '', ai_summary or ''] +
+        [' '.join(row.get('lines', [])) for row in rows] +
+        [str(t.get('text') or '') for t in audio_transcripts])
+    def classify():
+        with measure_stage(context, 'classification'):
+            return classify_content(classification_text, ai_settings())
+    # Classification reads text only, so it can run while places are looked up.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        classification_future = pool.submit(classify)
+        if want_places:
+            theme = place_search_keyword(caption + ' ' + ' '.join(line for row in rows[:2] for line in row['lines'])) if route == 'media_and_ai' else place_search_keyword(caption)
+            for place in places:
+                quote = (place.get('evidence') or {}).get('quote', '')
+                if not place.get('search_keyword'):
+                    place['search_keyword'] = place_search_keyword(quote) or theme
+                if not place.get('area_hint') and place.get('name') and place['name'] in quote:
+                    area = re.search(r'\(([^()]{2,18})\)', quote)
+                    if area:
+                        place['area_hint'] = area.group(1).strip()
+            with measure_stage(context, 'map_lookup'):
+                notes.extend(resolve_missing_addresses(places, caption))
+        if progress:
+            progress(6, '장소 위치 분석 완료')
+        classification = classification_future.result()
     if progress:
-        progress(6, '장소 위치 분석 완료')
+        progress(7, '콘텐츠 분류 완료')
     map_locations = map_locations_from_places(places)
     status = ('extracted' if places and not events and all(not p['needs_review'] for p in places)
               else 'needs_review' if places or events
               else 'extracted' if ai_title and ai_summary else 'needs_media_or_ai')
-    classification_text = '\n'.join([caption, ai_title or '', ai_summary or ''] +
-        [' '.join(row.get('lines', [])) for row in rows] +
-        [str(t.get('text') or '') for t in audio_transcripts])
-    with measure_stage(context, 'classification'):
-        classification = classify_content(classification_text, ai_settings())
-    if progress:
-        progress(7, '콘텐츠 분류 완료')
     context['counts']['classification_source'] = classification.get('source')
     products = extract_products(caption, rows, ai_title, classification.get('category'))
     content_kind = ('mixed' if places and events else 'place' if places else 'event' if events else 'unknown')
@@ -1313,7 +1318,14 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
     counts['ai_video_max_frames'] = video_frames
     with tempfile.TemporaryDirectory(prefix='pinmap-ai-media-') as temp:
         work = Path(temp)
-        with measure_stage(context, 'prepare_media'):
+        def transcribe():
+            with measure_stage(context, 'audio'):
+                return transcribe_videos(files, work)
+        # Only the audio API may overlap; local Whisper would compete for the same CPU.
+        audio_pool = (ThreadPoolExecutor(max_workers=1) if provider == 'openai'
+                      and any(path.suffix.lower() in VIDEO_EXT for path in files) else None)
+        audio_future = audio_pool.submit(transcribe) if audio_pool else None
+        with (audio_pool or nullcontext()), measure_stage(context, 'prepare_media'):
             images, media_notes = prepare_images(files, work, max_video_frames=video_frames,
                                                  frame_interval_seconds=video_interval)
             # Keep every frame. Re-encode only oversized photos so each chunk
@@ -1366,8 +1378,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
         if progress:
             progress(3, '사진·영상 분석 준비 완료')
         counts['ai_media_images'] = len(images)
-        with measure_stage(context, 'audio'):
-            transcripts, audio_notes = transcribe_videos(files, work)
+        transcripts, audio_notes = audio_future.result() if audio_future else transcribe()
         if progress:
             progress(4, '음성 분석 완료')
         notes.extend(audio_notes)
@@ -1442,82 +1453,90 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
         events = dedupe_events(events)
         if places and events:
             places = without_event_title_places(places, events)
-        missing = sum(not valid_world_point(place.get('coordinates')) for place in places)
-        eligible = sum(not valid_world_point(place.get('coordinates')) and
-                       bool(place.get('address') or len(place.get('name') or '') >= 3) for place in places)
-        counts['ai_location_missing'] = missing
-        counts['ai_location_candidates'] = eligible
-        counts['ai_geocode_calls'] = int(bool(eligible and key))
-        if eligible and key:
-            with measure_stage(context, 'ai_geocode'):
-                estimates, location_error = estimate_locations(
-                    places, settings, lambda request: request_json_with_retry(request, timeout=25))
-            if location_error:
-                notes.append(location_error)
-            for index, estimate in estimates.items():
-                place = places[index]
-                old_address = place.get('address') or ''
-                new_address = (estimate.get('address') or '').strip() if isinstance(estimate.get('address'), str) else ''
-                if old_address and new_address and not compatible_place_addresses(old_address, new_address):
-                    continue
-                address = old_address or new_address
-                if not address or (re.match(REGION, address) and not detailed_korean_address(address)):
-                    continue
-                if new_address and not old_address:
-                    place['address'] = new_address
-                point = {'lat': estimate.get('latitude'), 'lng': estimate.get('longitude')}
-                if not valid_world_point(point) or (detailed_korean_address(address) and not valid_korean_point(point)):
-                    continue
-                place.update(coordinates=point, coordinate_source='ai_estimate', map_selection='ai_estimate')
-        public_candidates = [place for place in places
-                             if not valid_world_point(place.get('coordinates'))
-                             and place.get('name') and place.get('address')][:8]
-        counts['ai_public_lookup_places'] = len(public_candidates)
-        if public_candidates and key:
-            def research_place(place):
-                return lookup_published_location(
-                    place['name'], place['address'], settings,
-                    lambda request: request_json_with_retry(request, timeout=15),
-                    ADDRESS, compatible_place_addresses)
-            with measure_stage(context, 'ai_public_location'):
-                with ThreadPoolExecutor(max_workers=min(3, len(public_candidates))) as pool:
-                    published = list(pool.map(research_place, public_candidates))
-            for place, found in zip(public_candidates, published):
-                if not found or not detailed_korean_address(found['address']):
-                    continue
-                point = found['coordinates']
-                if not valid_korean_point(point):
-                    continue
-                place.update(address=found['address'], coordinates=point,
-                             coordinate_source='ai_web_source', map_selection='ai_web_source',
-                             location_source_url=found['source_url'])
-        counts['ai_location_estimated'] = sum(valid_world_point(place.get('coordinates')) for place in places)
-        if progress:
-            progress(6, '장소 위치 분석 완료')
-        if len(summaries) == 1:
-            ai_title, ai_summary, _ = normalize_ai_summary(
-                {'title': summaries[0][0], 'summary': summaries[0][1]})
-        elif summaries:
-            observations = [{'file': 'chunk-%d' % index, 'time_seconds': None, 'lines': [summary]}
-                            for index, (_title, summary) in enumerate(summaries, 1)]
-            with measure_stage(context, 'ai_summary'):
-                ai_title, ai_summary, error = ai_post_summary(caption, observations, places, events,
-                                                              [], transcripts)
-            if error:
-                notes.append(error)
-                counts['ai_summary_failed'] = 1
-                ai_title, ai_summary = summaries[0]
-        else:
-            ai_title = ai_summary = None
+        # The description and category use the extracted text, not the coordinates,
+        # so write them while locations are looked up.
+        summary_places, summary_notes = copy.deepcopy(places), []
+        def describe_and_classify():
+            if len(summaries) == 1:
+                ai_title, ai_summary, _ = normalize_ai_summary(
+                    {'title': summaries[0][0], 'summary': summaries[0][1]})
+            elif summaries:
+                observations = [{'file': 'chunk-%d' % index, 'time_seconds': None, 'lines': [summary]}
+                                for index, (_title, summary) in enumerate(summaries, 1)]
+                with measure_stage(context, 'ai_summary'):
+                    ai_title, ai_summary, error = ai_post_summary(caption, observations, summary_places, events,
+                                                                  [], transcripts)
+                if error:
+                    summary_notes.append(error)
+                    counts['ai_summary_failed'] = 1
+                    ai_title, ai_summary = summaries[0]
+            else:
+                ai_title = ai_summary = None
+            text = '\n'.join([caption, ai_title or '', ai_summary or ''] +
+                             [part.get('text', '') for part in transcripts])
+            with measure_stage(context, 'classification'):
+                return ai_title, ai_summary, classify_content(text, settings)
+        with ThreadPoolExecutor(max_workers=1) as description_pool:
+            description = description_pool.submit(describe_and_classify)
+            missing = sum(not valid_world_point(place.get('coordinates')) for place in places)
+            eligible = sum(not valid_world_point(place.get('coordinates')) and
+                           bool(place.get('address') or len(place.get('name') or '') >= 3) for place in places)
+            counts['ai_location_missing'] = missing
+            counts['ai_location_candidates'] = eligible
+            counts['ai_geocode_calls'] = int(bool(eligible and key))
+            if eligible and key:
+                with measure_stage(context, 'ai_geocode'):
+                    estimates, location_error = estimate_locations(
+                        places, settings, lambda request: request_json_with_retry(request, timeout=25))
+                if location_error:
+                    notes.append(location_error)
+                for index, estimate in estimates.items():
+                    place = places[index]
+                    old_address = place.get('address') or ''
+                    new_address = (estimate.get('address') or '').strip() if isinstance(estimate.get('address'), str) else ''
+                    if old_address and new_address and not compatible_place_addresses(old_address, new_address):
+                        continue
+                    address = old_address or new_address
+                    if not address or (re.match(REGION, address) and not detailed_korean_address(address)):
+                        continue
+                    if new_address and not old_address:
+                        place['address'] = new_address
+                    point = {'lat': estimate.get('latitude'), 'lng': estimate.get('longitude')}
+                    if not valid_world_point(point) or (detailed_korean_address(address) and not valid_korean_point(point)):
+                        continue
+                    place.update(coordinates=point, coordinate_source='ai_estimate', map_selection='ai_estimate')
+            public_candidates = [place for place in places
+                                 if not valid_world_point(place.get('coordinates'))
+                                 and place.get('name') and place.get('address')][:8]
+            counts['ai_public_lookup_places'] = len(public_candidates)
+            if public_candidates and key:
+                def research_place(place):
+                    return lookup_published_location(
+                        place['name'], place['address'], settings,
+                        lambda request: request_json_with_retry(request, timeout=15),
+                        ADDRESS, compatible_place_addresses)
+                with measure_stage(context, 'ai_public_location'):
+                    with ThreadPoolExecutor(max_workers=min(3, len(public_candidates))) as pool:
+                        published = list(pool.map(research_place, public_candidates))
+                for place, found in zip(public_candidates, published):
+                    if not found or not detailed_korean_address(found['address']):
+                        continue
+                    point = found['coordinates']
+                    if not valid_korean_point(point):
+                        continue
+                    place.update(address=found['address'], coordinates=point,
+                                 coordinate_source='ai_web_source', map_selection='ai_web_source',
+                                 location_source_url=found['source_url'])
+            counts['ai_location_estimated'] = sum(valid_world_point(place.get('coordinates')) for place in places)
+            if progress:
+                progress(6, '장소 위치 분석 완료')
+            ai_title, ai_summary, classification = description.result()
+        notes.extend(summary_notes)
     counts['ai_pipeline_calls'] = len(chunks) + int(len(summaries) > 1) + counts['ai_geocode_calls']
     counts['ai_strategy'] = 'all_media_chunks'
     if places and any(not valid_world_point(place.get('coordinates')) for place in places):
         notes.append('정확한 좌표가 없는 장소는 지도 핀을 만들지 않았습니다.')
     map_locations = map_locations_from_places(places)
-    classification_text = '\n'.join([caption, ai_title or '', ai_summary or ''] +
-                                    [part.get('text', '') for part in transcripts])
-    with measure_stage(context, 'classification'):
-        classification = classify_content(classification_text, settings)
     if progress:
         progress(7, '콘텐츠 분류 완료')
     counts['classification_source'] = classification.get('source')
@@ -1903,19 +1922,24 @@ def extract_link(url, ignore_caption=False, content_types=None, progress=None):
         print('1/3 게시물 링크와 캡션 확인 중...', file=sys.stderr, flush=True)
         context = {}
         analysis_started = time.monotonic()
-        # Place analysis always needs reel media. Collect it once and reuse its
+        # Every post needs its media for the gallery. Collect it once and reuse its
         # caption instead of launching a second browser for the same post.
         ai_only = os.getenv('PINMAP_AI_ONLY_ANALYSIS', '0') == '1'
-        media_first = ai_only or ('place' in types and bool(re.search(r'/(?:reel|tv)/', url)))
-        first_mode = 'media' if media_first else 'caption'
-        with measure_stage(context, 'collect_media' if media_first else 'collect_caption'):
-            observed = collect_link(url, first_mode, media_root, browser_profile)
-        media_notes = []
-        if media_first and observed.get('status') != 'collected':
+        retry_caption = ai_only or ('place' in types and bool(re.search(r'/(?:reel|tv)/', url)))
+        media_notes, media_error = [], None
+        try:
+            with measure_stage(context, 'collect_media'):
+                observed = collect_link(url, 'media', media_root, browser_profile)
+        except (OSError, ValueError) as exc:
+            if retry_caption:
+                raise
+            # A complete caption is still useful when only the media step broke.
+            observed, media_error = {}, exc
+        if media_error or (retry_caption and observed.get('status') != 'collected'):
             media_notes = observed.get('notes', [])
             with measure_stage(context, 'collect_caption'):
                 observed = collect_link(url, 'caption', media_root, browser_profile)
-        elif media_first:
+        else:
             context.setdefault('timings', {})['collect_caption'] = 0
         if progress:
             progress(1, '게시물 정보 수집 완료')
@@ -1928,28 +1952,12 @@ def extract_link(url, ignore_caption=False, content_types=None, progress=None):
         candidates = caption_places(caption) if 'place' in types and not ai_only else []
         caption_complete, _ = (False, 'ai_only') if ai_only else caption_analysis_policy(caption, types, candidates)
         notes = media_notes + observed.get('notes', [])
-        need_media = True  # Collect post photos for the saved detail gallery, including event-only posts.
-        if caption_complete and not need_media:
-            context.setdefault('counts', {})['media_skipped_due_caption'] = 1
-            context.setdefault('timings', {})['collect_media'] = 0
-        if need_media and not media_first:
-            print('2/3 사진·영상 원본 수집 중...', file=sys.stderr, flush=True)
-            try:
-                with measure_stage(context, 'collect_media'):
-                    collected = collect_link(url, 'media', media_root, browser_profile)
-            except (OSError, ValueError) as exc:
-                if not caption_complete:
-                    raise
-                collected = {}
-                notes.append('장소 표지 원본을 수집하지 못했습니다: ' + str(exc)[:120])
-            if collected.get('caption') and not caption:
-                caption = collected['caption']
-            for field in ('author_username', 'author_profile_data_url'):
-                if not observed.get(field) and collected.get(field):
-                    observed[field] = collected[field]
-            notes += collected.get('notes', [])
+        if media_error:
+            if not caption_complete:
+                raise media_error
+            notes.append('장소 표지 원본을 수집하지 못했습니다: ' + str(media_error)[:120])
         if progress:
-            progress(2, '사진·영상 수집 완료' if need_media else '사진·영상 수집 생략')
+            progress(2, '사진·영상 수집 완료')
         post = {'post_id': observed['post_id'], 'source_url': observed['source_url'], 'caption': caption,
                 'author_username': observed.get('author_username'),
                 'author_profile_data_url': observed.get('author_profile_data_url')}

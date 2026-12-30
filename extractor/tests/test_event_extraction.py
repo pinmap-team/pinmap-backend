@@ -226,8 +226,7 @@ class EventExtractionTests(unittest.TestCase):
              patch('place_server.ffmpeg_bin', return_value=None):
             output = extract_link(observed['source_url'], content_types=['place', 'event'])
         self.assertFalse(output['place_only_test'])
-        self.assertEqual(len(roots), 2)
-        self.assertEqual(roots[0], roots[1])
+        self.assertEqual(len(roots), 1)
         self.assertFalse(roots[0][0].parent.exists())
 
     def test_reel_place_analysis_collects_caption_and_media_in_one_browser_pass(self):

@@ -60,7 +60,7 @@ class CaptionPolicyTests(unittest.TestCase):
              patch('place_server.classify_content',return_value={'source':'rules'}), \
              patch('place_server.attach_location_images') as photos:
             result=extract_link('https://www.instagram.com/p/Test123/',content_types=['event'])['results'][0]
-        self.assertEqual(collector.call_count,2);photos.assert_not_called()
+        self.assertEqual(collector.call_count,1);photos.assert_not_called()
         self.assertNotIn('media_skipped_due_caption',result['analysis_metrics']['counts'])
         self.assertEqual(result['analysis_metrics']['timings']['ocr'],0)
     def test_complete_place_caption_still_collects_carousel_for_covers(self):
@@ -79,7 +79,7 @@ class CaptionPolicyTests(unittest.TestCase):
              patch('place_server.classify_content',return_value={'source':'rules'}), \
              patch('place_server.attach_location_images') as photos:
             result=extract_link('https://www.instagram.com/p/Test123/',content_types=['place'])['results'][0]
-        self.assertEqual(calls,['caption','media'])
+        self.assertEqual(calls,['media'])
         photos.assert_called_once()
         self.assertEqual(photos.call_args.kwargs['ocr_rows'],[])
         self.assertEqual(len(result['map_locations']),1)

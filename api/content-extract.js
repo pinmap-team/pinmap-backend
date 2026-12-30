@@ -51,7 +51,7 @@ module.exports = async function contentExtract(req, res) {
   if (auth.status !== 200) return res.status(auth.status).json({ error: auth.status === 503 ? 'auth_unavailable' : 'authentication_required' });
   const Billing=require('../lib/billing');
   let reservation;
-  try{reservation=await Billing.reserve(auth.userId);}catch(error){return res.status(error.status||503).json({error:error.status?error.message:'billing_unavailable'});}
+  try{reservation=await Billing.reserve(auth.userId,req);}catch(error){return res.status(error.status||503).json({error:error.status?error.message:'billing_unavailable'});}
   let forwarded;
   try{forwarded=await forwardExtraction(payload);}catch{await Billing.finish(reservation,false);return res.status(503).json({error:'extractor_unavailable'});}
   await Billing.finish(reservation,forwarded.status===200 && forwarded.body.results?.some(x=>['extracted','needs_review'].includes(x.status)&&!!x.ai_summary));

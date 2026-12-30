@@ -4,9 +4,11 @@ module.exports=async(req,res)=>{
  if(!['GET','POST'].includes(req.method))return res.status(405).json({error:'method_not_allowed'});
  try{
   const c=B.config(),uid=await B.user(c,req);if(!uid)return res.status(401).json({error:'authentication_required'});
+  const freeOnly=B.freeOnly(req);
+  if(freeOnly&&req.method==='POST')return res.status(403).json({error:'billing_not_available_in_app'});
   const rows=await B.subscriptions(c,uid),s=rows.find(x=>B.entitlement(x))||rows[0];
   if(req.method==='GET'){
-   const active=B.entitlement(s);
+   const active=!freeOnly&&B.entitlement(s);
    let usage;
    if(active){const rows=await B.db(c,'pinmap_analysis_usage?select=id&user_id=eq.'+uid+'&subscription_id=eq.'+s.subscription_id+'&period_start=eq.'+encodeURIComponent(s.period_start)+'&state=eq.completed&limit=301');usage={monthlyLimit:300,used:rows.length,remaining:Math.max(0,300-rows.length)};}
    else usage=await B.db(c,'rpc/pinmap_free_analysis_status',{p_user_id:uid});

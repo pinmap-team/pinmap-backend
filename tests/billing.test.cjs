@@ -16,7 +16,7 @@ test('paid access requires active subscription, matching paid period, and future
 });
 test('account status reads the free monthly quota for accounts without an active plan',async()=>{
  const routes=[];
- const mock={config:()=>({environment:'sandbox'}),user:async()=>uid,subscriptions:async()=>[],entitlement:()=>false,
+ const mock={config:()=>({environment:'sandbox'}),user:async()=>uid,subscriptions:async()=>[],entitlement:()=>false,freeOnly:()=>false,
  db:async(c,path)=>{routes.push(path);return {monthlyLimit:50,used:12,remaining:38};}};
  const handler=load('api/billing/account.js',{'../../lib/billing':mock});const res=response();
  await handler({method:'GET'},res);
@@ -28,7 +28,7 @@ function response(){return {code:null,body:null,setHeader(){},status(code){this.
 const uid='12345678-1234-1234-1234-123456789012',nonce='12345678-1234-1234-1234-123456789099',sub='sub_'+'s'.repeat(26),txn='txn_'+'t'.repeat(26),price='pri_'+'p'.repeat(26),customer='ctm_'+'c'.repeat(26);
 test('checkout binds authenticated identity on the server and rejects incorrect prices and unauthenticated requests',async()=>{
  const writes=[];let auth=uid,amount='5000';
- const mock={config:()=>({price,environment:'sandbox'}),user:async()=>auth,subscriptions:async()=>[],entitlement:()=>false,
+ const mock={config:()=>({price,environment:'sandbox'}),user:async()=>auth,subscriptions:async()=>[],entitlement:()=>false,freeOnly:()=>false,
  db:async(path,route,body)=>{writes.push({route,body});return {id:nonce};},paddle:async(c,path,body)=>path.startsWith('/prices')?{status:'active',unit_price:{currency_code:'KRW',amount},billing_cycle:{interval:'month',frequency:1},tax_mode:'internal'}:{id:txn}};
  const handler=load('api/billing/account.js',{'../../lib/billing':mock});let res=response();await handler({method:'POST',body:{action:'checkout',user_id:'attacker'}},res);
  assert.equal(res.code,200);assert.equal(writes[0].body.p_user_id,uid);assert.equal(res.body.transactionId,txn);

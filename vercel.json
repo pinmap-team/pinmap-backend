@@ -4,9 +4,6 @@
     "api/map-config.js": {
       "maxDuration": 90
     },
-    "api/billing/webhook.js": {
-      "maxDuration": 60
-    },
     "api/billing/account.js": {
       "maxDuration": 60
     },

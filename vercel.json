@@ -13,6 +13,9 @@
     "api/place-extract.js": {
       "maxDuration": 300
     },
+    "api/speed-compare.js": {
+      "maxDuration": 300
+    },
     "api/content-extract.js": {
       "maxDuration": 300
     },

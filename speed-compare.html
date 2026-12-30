@@ -1,0 +1,31 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>핀맵 분석 속도 비교 (시험용)</title>
+<style>body{font:16px/1.6 system-ui;max-width:860px;margin:32px auto;padding:0 16px;color:#222}label{display:block;margin:12px 0}input{width:100%;box-sizing:border-box;padding:10px;font:inherit}button{padding:10px 18px;font:inherit}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left;vertical-align:top}</style></head><body>
+<h1>분석 속도 비교 (시험용)</h1><p>같은 링크를 현재 버전과 새 버전으로 차례로 분석합니다. 결과는 계정에 저장하지 않습니다. 한 번에 1~2분, 길면 10분까지 걸릴 수 있습니다.</p>
+<form><label>팀 테스트 코드<input id="code" type="password" autocomplete="off" required></label><label>공개 인스타그램 링크<input id="url" type="url" placeholder="https://www.instagram.com/reel/.../" required></label><button>비교 시작</button></form>
+<p id="state" role="status"></p><table hidden><thead><tr><th></th><th>현재 버전</th><th>새 버전</th></tr></thead><tbody></tbody></table>
+<script>
+const $=id=>document.getElementById(id),table=document.querySelector('table');
+const LABEL={collect_media:'미디어 수집',prepare_media:'프레임 준비',audio:'음성',ai_media:'AI 분석',product_ocr:'상품 글자 읽기',ai_geocode:'위치 추정',ai_public_location:'위치 웹 확인',ai_summary:'요약',classification:'분류',place_images:'장소 사진'};
+const ERROR={unauthorized:'테스트 코드가 맞지 않아요.',invalid_request:'인스타그램 게시물 링크를 확인해 주세요.',not_configured:'시험 서버 설정이 아직 없어요.'};
+async function run(version){
+  const {pathname}=new URL($('url').value);
+  const response=await fetch('/api/speed-compare?version='+version,{method:'POST',headers:{'Content-Type':'application/json','X-Pinmap-Test-Code':$('code').value},body:JSON.stringify({url:'https://www.instagram.com'+pathname})});
+  const data=await response.json().catch(()=>({error:'응답을 읽지 못했어요.'}));
+  if([400,401,503].includes(response.status))throw Error(ERROR[data.error]||data.error);
+  return data;
+}
+function row(name,a,b){const tr=document.createElement('tr');for(const value of [name,a,b]){const cell=document.createElement('td');cell.textContent=value??'-';tr.append(cell);}table.tBodies[0].append(tr);}
+document.querySelector('form').addEventListener('submit',async event=>{
+  event.preventDefault();const button=event.target.querySelector('button');button.disabled=true;table.hidden=true;table.tBodies[0].replaceChildren();
+  try{
+    $('state').textContent='현재 버전으로 분석하고 있어요.';const now=await run('current');
+    $('state').textContent='새 버전으로 분석하고 있어요.';const next=await run('candidate');
+    const seconds=value=>value==null?'-':value.toFixed(1)+'초';
+    row('전체',seconds(now.seconds),seconds(next.seconds));
+    for(const key of Object.keys(LABEL))if(now.timings?.[key]||next.timings?.[key])row(LABEL[key],seconds(now.timings?.[key]),seconds(next.timings?.[key]));
+    row('상태',now.status||now.error,next.status||next.error);row('제목',now.title,next.title);row('요약',now.summary,next.summary);
+    row('장소',now.places?.join(', '),next.places?.join(', '));row('일정',now.events?.join(', '),next.events?.join(', '));row('지도 핀',now.pins,next.pins);
+    $('state').textContent='비교를 마쳤어요. 처음 실행은 서버가 켜지는 시간이 들어가니 한 번 더 비교해 보세요.';table.hidden=false;
+  }catch(error){$('state').textContent=error.message;}finally{button.disabled=false;}
+});
+</script></body></html>

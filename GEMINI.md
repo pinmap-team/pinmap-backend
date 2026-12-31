@@ -25,6 +25,7 @@
 | `MULTIUSER_MODEL` | `gemini-3.5-flash-lite` | 비워 두어도 이 값이 기본이다 |
 | `PINMAP_DECISIONS_ENABLED` | `1` | 카테고리 분류를 켠다 |
 | `PINMAP_WHISPER_MODEL` | `/opt/pinmap-models/ggml-base.bin` | 이미지에 이미 들어 있다 |
+| `PINMAP_GEMINI_AUDIO` | 비움 | `1`이면 음성 파일을 Gemini로 보내 전사한다. **동의 화면과 처리방침은 "음성을 글자로 바꾼 내용"만 보낸다고 안내하므로, 문구와 동의 버전을 먼저 바꾸기 전에는 공개 게시물 시험에서만 켠다** |
 | `OPENAI_API_KEY`, `PINMAP_PLACE_AI_MODEL` | 삭제 | 남겨 두어도 제공자가 `gemini`이면 쓰지 않는다 |
 
 **Vercel `pinmap-backend` (Production)**

@@ -55,6 +55,13 @@ class NaverPinTests(unittest.TestCase):
             place = {'name': '석촌호수'}
             self.assertEqual(verify_korean_pins([place], KEYS, self.search(answers), context), count)
 
+    def test_street_without_a_city_needs_the_same_name_and_number(self):
+        for name, address, count in (('연희정음', '서울특별시 서대문구 연희맛로 17-3', 1),
+                                     ('연희정음', '서울특별시 서대문구 연희맛로 17', 0), ('다른집', '서울특별시 서대문구 연희맛로 17-3', 0)):
+            place = {'name': '연희정음', 'address': '연희맛로 17-3'}
+            answers = {'연희정음': [item(name, address, 37.57, 126.93)]}
+            self.assertEqual(verify_korean_pins([place], KEYS, self.search(answers)), count)
+
     def test_no_keys_or_foreign_places_make_no_request(self):
         opener = self.search({})
         place = {'name': 'Times Square', 'address': 'New York', 'coordinates': {'lat': 40.758, 'lng': -73.985}}

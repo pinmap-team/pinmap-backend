@@ -425,6 +425,13 @@ def verify_korean_pins(places, settings, opener=None, context=''):
                 for item in search(query):
                     if item.get('coordinates') and same_building(address, item['address']):
                         return item
+        elif name and BUILDING.search(address) and not re.match(REGION, address):
+            # "연희맛로 17-3" without a city: the same road can exist elsewhere, so the name must match too.
+            for query in (name, address + ' ' + name):
+                for item in search(query):
+                    if (item.get('coordinates') and set(BUILDING.findall(address)) & set(BUILDING.findall(item['address']))
+                            and normalized_place_name(item['name']) == normalized_place_name(name)):
+                        return item
         elif name and context and not estimate and not place.get('coordinate_conflict'):
             # Without an estimate, the post itself must name the district.
             exact = [item for item in search(name) if item.get('coordinates') and

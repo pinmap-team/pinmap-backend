@@ -74,13 +74,13 @@ AI_COORDINATES_SCHEMA['properties']['places']['items']['properties'].update({
 
 def analyze_content(caption, rows, images, transcripts, places, events, need_places, need_events, settings, requester,
                     ai_coordinates=False):
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
     if not key:
         return None, None
     if provider not in ('gemini', 'openai'):
         return None, '통합 AI 제공자 설정을 확인해 주세요.'
-    model = settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
+    model = settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
     if provider == 'gemini' and not re.fullmatch(r'gemini-[A-Za-z0-9.-]+', model):
         return None, '통합 AI 모델 설정을 확인해 주세요.'
     schema = AI_COORDINATES_SCHEMA if ai_coordinates else SCHEMA

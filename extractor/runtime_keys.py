@@ -67,3 +67,14 @@ def settings_with_keys(environ=None):
 
 def get_key(name, environ=None):
     return str(settings_with_keys(environ).get(name, '')).strip()
+
+
+def select_ai_provider(settings):
+    """Gemini is the default. OpenAI runs only when it is selected and its key exists."""
+    provider = (settings.get('MULTIUSER_AI_PROVIDER') or '').strip().lower() or 'gemini'
+    if (provider == 'openai' and not (settings.get('OPENAI_API_KEY') or '').strip()
+            and (settings.get('GEMINI_API_KEY') or '').strip()):
+        provider = 'gemini'
+    settings['MULTIUSER_AI_PROVIDER'] = provider
+    settings['MULTIUSER_MODEL'] = (settings.get('MULTIUSER_MODEL') or '').strip() or 'gemini-3.5-flash-lite'
+    return settings

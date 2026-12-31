@@ -151,13 +151,13 @@ def dedupe_events(events):
 
 def ai_extract_events(caption, rows, transcripts, images, settings, requester):
     """Ask an AI only for event candidates; retain evidence and review status."""
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     if provider not in ('gemini', 'openai'):
         return [], '행사 일정 AI 제공자 설정이 올바르지 않습니다.'
     key = settings.get('GEMINI_API_KEY', '').strip() if provider == 'gemini' else settings.get('OPENAI_API_KEY', '').strip()
     if not key:
         return [], '행사 일정 AI 분석 키가 없어 문자 인식 결과만 사용했습니다.'
-    model = settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
+    model = settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
     if provider == 'gemini' and not re.fullmatch(r'gemini-[A-Za-z0-9.-]+', model):
         return [], '행사 일정 AI 모델 설정이 올바르지 않습니다.'
     evidence = compact_analysis_input(caption, rows, transcripts, [], [], False, True)

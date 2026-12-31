@@ -35,7 +35,7 @@ from ai_public_location import lookup_published_location
 from ocr_tesseract import read_tesseract_images
 from content_ai import analyze_content
 from decisions import enabled as decisions_enabled, classify as classify_content, verify_maps
-from runtime_keys import get_key, settings_with_keys
+from runtime_keys import get_key, settings_with_keys, select_ai_provider
 from caption_policy import caption_coverage
 from post_gallery import attach_post_gallery
 from product_extraction import SHOPPING, extract_products
@@ -63,7 +63,7 @@ def ai_settings():
                     settings.setdefault(match.group(1), match.group(2).strip().strip('"\''))
         except OSError:
             pass
-    return settings
+    return select_ai_provider(settings)
 
 
 def repair(value):
@@ -918,11 +918,11 @@ def transcribe_videos(files, work):
 
 def ai_extract(caption, rows, images, transcripts, screen_text=None):
     settings = ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     key = settings.get('GEMINI_API_KEY', '').strip() if provider == 'gemini' else settings.get('OPENAI_API_KEY', '').strip()
     if not key:
         return [], ('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY') + '가 없어 AI 분석을 실행하지 않았습니다.'
-    model = settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
+    model = settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
     evidence = compact_analysis_input(caption, rows, transcripts, [], [], True, False)
     prompt = ('이미 장소 관련 게시물로 선택된 자료입니다. 장소별 이름과 명시된 주소만 추출하세요. '
               '주소를 추측하거나 외부 지식으로 채우지 마세요. 서로 다른 장소를 합치지 마세요. '
@@ -1008,11 +1008,11 @@ def ai_extract(caption, rows, images, transcripts, screen_text=None):
 def ai_post_summary(caption, observed_text, places, events=None, images=(), transcripts=()):
     """Return a source-grounded title and detailed content description."""
     settings = ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     key = settings.get('GEMINI_API_KEY', '').strip() if provider == 'gemini' else settings.get('OPENAI_API_KEY', '').strip()
     if not key:
         return None, None, 'AI 분석 키가 없어 게시물 제목과 설명을 생성하지 못했습니다.'
-    model = settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
+    model = settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
     evidence = {'caption': compact_text(caption, 4000),
                 'screen_text': [{'file': row.get('file'), 'time_seconds': row.get('time_seconds'),
                                  'text': compact_text('\n'.join(row.get('lines', [])), 300)}
@@ -1298,7 +1298,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
     files = media_files(media_root, post['post_id'])
     notes, places, events, summaries, product_rows = [], [], [], [], []
     settings = ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
     context['ocr_rows'] = []
     counts.update(ai_only=1, ocr_images=0, ocr_skipped=1)
@@ -1551,7 +1551,7 @@ def complete_ai_analysis(caption, rows, images, transcripts, screen_text, places
         unified_places = False
         context['counts']['complete_event_roundup'] = 1
     settings = ai_settings()
-    provider_key = settings.get('GEMINI_API_KEY' if settings.get('MULTIUSER_AI_PROVIDER', 'openai') == 'gemini' else 'OPENAI_API_KEY')
+    provider_key = settings.get('GEMINI_API_KEY' if settings.get('MULTIUSER_AI_PROVIDER', 'gemini') == 'gemini' else 'OPENAI_API_KEY')
     if (os.getenv('PINMAP_UNIFIED_ANALYSIS', '1') != '0' and provider_key
             and not unified_places and not need_events):
         # Only a summary remains: use the smaller summary schema directly, once.
@@ -2075,11 +2075,11 @@ def recommend_course(request, settings=None, ask=None):
             raise ValueError('추천할 장소 정보가 올바르지 않습니다.')
         ids.append(place['id'])
     settings = settings if settings is not None else ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
     if not key:
         raise RuntimeError('AI 추천이 설정되지 않았습니다.')
-    model = (settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini'
+    model = (settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini'
              else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini'))
     schema = {'type': 'object', 'additionalProperties': False,
               'required': ['title', 'reason', 'place_ids'],
@@ -2140,6 +2140,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(404, {'error': 'not_found'})
         self.respond(200, {'ok': True, 'service': 'pinmap-place-extraction-test',
                                  'build': os.getenv('PINMAP_BUILD_SHA', ''),
+                                 'ai_provider': ai_settings()['MULTIUSER_AI_PROVIDER'],
                                  'decisions_enabled': decisions_enabled(ai_settings())})
 
     def do_POST(self):

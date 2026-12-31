@@ -54,7 +54,7 @@ def _read_source(url, opener=None):
 
 
 def _search_sources(name, area, settings, requester, query_hint=''):
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     district = area.split()[-1]
     prompt = (f'Find a public listing page for the Korean venue "{name}" in "{area}". '
               f'Search for `"{name}" "{district}" address` and cite the exact venue page. '
@@ -78,21 +78,9 @@ def _search_sources(name, area, settings, requester, query_hint=''):
         return [source.get('url') for row in response.get('output', [])
                 if row.get('type') == 'web_search_call'
                 for source in (row.get('action') or {}).get('sources', []) if source.get('url')]
-    if provider == 'gemini':
-        key = settings.get('GEMINI_API_KEY', '').strip()
-        model = settings.get('MULTIUSER_MODEL', 'gemini-3.8-flash')
-        if not key or not re.fullmatch(r'gemini-[A-Za-z0-9.-]+', model):
-            return []
-        body = {'contents': [{'role': 'user', 'parts': [{'text': prompt}]}],
-                'tools': [{'googleSearch': {}}]}
-        request = urllib.request.Request(
-            'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
-            data=json.dumps(body).encode('utf-8'), method='POST',
-            headers={'x-goog-api-key': key, 'Content-Type': 'application/json'})
-        response = requester(request)
-        return [chunk.get('web', {}).get('uri') for candidate in response.get('candidates', [])
-                for chunk in (candidate.get('groundingMetadata') or {}).get('groundingChunks', [])
-                if chunk.get('web', {}).get('uri')]
+    # Gemini has no equivalent here. The Gemini API terms forbid using Google Search grounding
+    # links to find pages for automated reading, which is what this lookup does. Map search and
+    # the coordinate estimate still run, and unresolved places stay marked for review.
     return []
 
 

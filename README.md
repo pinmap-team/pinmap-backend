@@ -22,11 +22,11 @@
 
 로그인한 링크 저장 요청은 `Accept: application/x-ndjson`을 보내면 단계별 진행 이벤트를 받습니다. 분석 서버의 `POST /extract-link-stream`은 기존 `/extract-link`와 같은 인증·입력 검사를 사용하고, 완료된 단계마다 `{ "type": "progress", "completed": 1, "total": 8, "stage": "..." }` 한 줄을 즉시 전송합니다. 마지막 줄은 `{ "type": "result", "data": { "results": [...] } }`입니다. 저장 API는 저장 준비와 계정 저장을 포함한 총 10단계로 다시 전송합니다. 중단되거나 실패하면 `type: "error"`를 전송하며, 기존 JSON 요청은 그대로 동작합니다. 단계 비율은 작업 완료 단계를 나타내며 예상 소요 시간은 아닙니다.
 
-### OpenAI 분석 제공자
+### AI 제공자
 
-Cloud Run의 `pinmap-place-extract-test` 서비스에 `OPENAI_API_KEY`를 서버 전용 환경변수로 등록한 뒤 `MULTIUSER_AI_PROVIDER=openai`로 전환한다. `PINMAP_PLACE_AI_MODEL`을 지정하지 않으면 `gpt-4.1-mini`를 사용한다. 장소·일정·콘텐츠 설명, 장소 사진 매칭, 분류와 불확실한 지도 후보 검증은 선택한 제공자의 코드 경로를 사용한다. Gemini 경로는 유지한다. 다시 사용하려면 `MULTIUSER_AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `MULTIUSER_MODEL`만 설정하면 된다. 전환 전에 실제 키로 분석 요청을 확인하고, 오류가 나면 제공자 설정을 이전 값으로 되돌린다. 키를 웹 앱, Vercel 브라우저 환경변수, Git에 넣지 않는다.
+모든 AI 기능의 기본 제공자는 Gemini이며 `GEMINI_API_KEY`만 있으면 된다. 환경변수, 전환 순서, 요금 등급별 데이터 이용 차이는 [`GEMINI.md`](GEMINI.md)에 정리했다. 키를 웹 앱, 브라우저 환경변수, Git에 넣지 않는다.
 
-OpenAI 제공자에서는 영상 음성을 `gpt-transcribe`로 전사하고 화면 글자 인식과 동시에 실행한다. `PINMAP_OPENAI_TRANSCRIBE_MODEL`로 모델을 바꿀 수 있다. 전사 API가 실패하면 이미지에 포함된 로컬 Whisper로 재시도한다. OpenAI 전사 결과에는 구간별 시각이 없으므로 음성 근거의 `time_seconds`와 `end_seconds`는 `null`로 둔다. Gemini 제공자는 기존 로컬 Whisper 전사를 유지한다.
+OpenAI는 선택 사항이다. `MULTIUSER_AI_PROVIDER=openai`와 `OPENAI_API_KEY`가 모두 있을 때만 쓴다. 키가 비어 있으면 Gemini로 동작한다. OpenAI에서는 영상 음성을 `gpt-transcribe`로 전사하고 구간별 시각은 `null`로 둔다. Gemini에서는 이미지에 포함된 로컬 Whisper로 전사한다.
 
 1. 개발자 테스트 API는 인스타그램 게시물·릴스 URL, 테스트 코드, `content_types: ["place", "event"]`를 `POST /api/place-extract`에서 받습니다. 서비스 자체의 일일 분석 횟수 제한은 없습니다. `content_types`를 생략하는 기존 호출은 장소만 분석합니다.
 2. 공식 `POST /api/content-save` 경로는 Supabase 사용자 액세스 토큰을 요구합니다. 사용자를 인증하고 저장 테이블을 확인한 뒤 횟수 제한 없이 Cloud Run에 분석을 요청합니다. 기본적으로 장소와 행사 두 종류를 모두 분석합니다. `POST /api/content-extract`는 일일 횟수 제한이 없는 인증된 추출 전용 경로로 유지됩니다.

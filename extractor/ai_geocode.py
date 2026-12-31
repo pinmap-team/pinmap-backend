@@ -26,13 +26,13 @@ def estimate_locations(places, settings, requester):
                (place.get('address') or len(place.get('name') or '') >= 3)]
     if not pending:
         return {}, None
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
     if provider not in ('openai', 'gemini'):
         return {}, 'AI 제공자 설정 오류'
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
     if not key:
         return {}, 'AI API 키 없음'
-    model = (settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini'
+    model = (settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini'
              else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini'))
     if provider == 'gemini' and not re.fullmatch(r'gemini-[A-Za-z0-9.-]+', model):
         return {}, 'AI 모델 설정 오류'

@@ -1437,8 +1437,9 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                           for event in new_events if event.get('start_date') and not event.get('notes'))
             summaries.append((bundle['title'], bundle['summary']))
         # The AI-only route normally skips OCR. Read a bounded visual sample only
-        # when the caption or model description indicates a shopping post.
-        if images and SHOPPING.search('\n'.join([caption] + [part for pair in summaries for part in pair])):
+        # when the caption or model description indicates a shopping post. A menu
+        # price on a venue or event post is not shopping, and this takes 20 seconds.
+        if images and not places and not events and SHOPPING.search('\n'.join([caption] + [part for pair in summaries for part in pair])):
             count = min(6, len(images))
             sample = [images[round(index * (len(images) - 1) / max(1, count - 1))]
                       for index in range(count)]

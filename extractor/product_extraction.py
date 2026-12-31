@@ -50,6 +50,7 @@ def extract_products(caption, rows=(), ai_title='', category=''):
         products.append({'name': name or urlparse(url).hostname, 'price': price, 'url': url})
         if len(products) == 3:
             break
-    if not products and (default_name or default_price):
+    # A price alone on a cafe or event post is a menu or ticket price, not a product.
+    if not products and (default_name or (default_price and category == 'shopping')):
         products.append({'name': default_name or '상품 정보', 'price': default_price, 'url': ''})
     return products

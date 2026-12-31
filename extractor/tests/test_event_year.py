@@ -97,6 +97,14 @@ class EventYearTests(unittest.TestCase):
         self.assertEqual(read(evidence='없는 문구 12.05(SAT)'), [])
         self.assertEqual(read(evidence='없는 문구', source='image'), [])
 
+    def test_a_sentence_title_becomes_the_quoted_name(self):
+        for left, right in ('‘’', "''"):
+            caption = '무인양품이 오늘 12월 4일(금)부터 13일(일)까지 연희정음에서 향 팝업스토어 %sMUJI Logue 3 「향이 쌓이는 자리」%s를 연다.' % (left, right)
+            for title in (caption, '무지 향 팝업'):
+                found, _ = normalize_ai_events({'events': [self.event(title=title, evidence=caption, date_text=None)]},
+                                               caption, [], [], [], ai_only=True, posted=POSTED)
+                self.assertEqual([(e['title'], e['end_date']) for e in found], [('MUJI Logue 3 「향이 쌓이는 자리」', '2026-12-13')])
+
     def test_one_event_named_twice_is_merged_but_different_events_stay(self):
         def event(title, venue='연희정음', end='2026-12-13', **more):
             return {'title': title, 'venue_name': venue, 'start_date': '2026-12-04', 'end_date': end, **more}

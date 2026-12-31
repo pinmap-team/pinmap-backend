@@ -17,6 +17,7 @@ POP_UP = re.compile(r'팝[ -]?업|pop[ -]?up', re.I)
 FULL_DATE = re.compile(r'(?<!\d)(20\d{2}|\d{2})\s*(?:[.\-/]|년)\s*(0?[1-9]|1[0-2])\s*(?:[.\-/]|월)\s*(0?[1-9]|[12]\d|3[01])\s*일?(?!\d)')
 SHORT_DATE = re.compile(r'(?<!\d)(0?[1-9]|1[0-2])\s*(?:[.\-/]|월)\s*(0?[1-9]|[12]\d|3[01])\s*일?(?!\d)')
 NUMBERED_ITEM = re.compile(r'^\s*(?:[0-9]{1,2}[.)]|[0-9]{1,2}\ufe0f?\u20e3|🔟|[①-⑳])\s*')
+QUOTED_NAME = re.compile(r"(?:(?<=[‘“『《])|(?<=\s['\"]))\S[^’”』》'\"\n]{3,79}(?=[’”』》'\"])")
 TIME = re.compile(r'(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d|(?:오전|오후)\s*\d{1,2}시(?:\s*\d{1,2}분)?', re.I)
 VENUE = re.compile(r'^\s*(?:📍\s*|장소\s*[:：]|위치\s*[:：]|venue\s*[:：]|location\s*[:：])\s*(.+)$', re.I)
 ADDRESS = re.compile(r'(?:서울(?:특별시)?|부산(?:광역시)?|대구(?:광역시)?|인천(?:광역시)?|광주(?:광역시)?|대전(?:광역시)?|울산(?:광역시)?|세종(?:특별자치시)?|경기(?:도)?|강원(?:도|특별자치도)?|충청[남북]도|전라[남북]도|경상[남북]도|제주(?:도|특별자치도)?)\s+[^\n]{1,80}?(?:로|길)\s*\d+(?:-\d+)?')
@@ -437,6 +438,8 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
                 title = line[:120]
             else:
                 notes.append('행사 이름의 원문 근거를 확인해 주세요.')
+        if len(title) > 40 and (named := QUOTED_NAME.findall(title)):
+            title = max(named, key=len).strip()  # An announcement sentence quotes the event's name.
         if source in ('image', 'video_frame') and _letters(quote) not in letters:
             notes.append('이미지의 행사 근거 문구를 문자 인식으로 교차 확인하지 못했습니다.')
         venue_name = str(item['venue_name']).strip()[:120] if item.get('venue_name') else None

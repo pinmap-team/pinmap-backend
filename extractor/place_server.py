@@ -420,6 +420,7 @@ def verify_korean_pins(places, settings, opener=None, context='', caption=''):
         if detailed_korean_address(address):
             building = BUILDING.search(address)
             street = address[:building.end()] if building else address
+            street_number = ' '.join(building.groups()) if building else ''
             district = re.search(r'[가-힣]{1,8}(?:구|군|시)(?=\s)', address)
             queries = ([' '.join(filter(None, (district and district[0], name)))] if name else []) + [street]
             for query in queries:
@@ -428,10 +429,13 @@ def verify_korean_pins(places, settings, opener=None, context='', caption=''):
                         return item
             # A model may add the wrong district to "연희맛로 17-3". One venue with the exact
             # name on the same street and number settles it, and corrects the address.
-            same = [item for item in (search(name) if name and building else []) if item.get('coordinates') and
+            same = [item for query in ((name, street_number + ' ' + name) if name and building else ())
+                    for item in search(query) if item.get('coordinates') and
                     set(BUILDING.findall(address)) & set(BUILDING.findall(item['address'])) and
                     normalized_place_name(item['name']) == normalized_place_name(name)]
-            if len(same) == 1 and not (context_text and district and normalized_place_name(district[0]) in context_text):
+            # The same street and number in two districts would leave the venue undecided.
+            areas = {re.sub(r'\s+', ' ', item['address'][:BUILDING.search(item['address']).start()]).strip() for item in same}
+            if len(areas) == 1 and not (context_text and district and normalized_place_name(district[0] + building[1]) in context_text):
                 return {**same[0], 'replace_address': True}
         elif name and BUILDING.search(address) and not re.match(REGION, address):
             # "연희맛로 17-3" without a city: the same road can exist elsewhere, so the name must match too.

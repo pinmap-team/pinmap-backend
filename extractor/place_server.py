@@ -171,12 +171,19 @@ def merge_same_building(places, caption=''):
     """Speech and signs spell one venue differently; the building number settles it."""
     source = normalized_place_name(caption)
     result = []
+
+    def translated_sign(place, old):
+        # "CAFE LAYERED" on a sign and "카페 레이어드" in the caption, at the caption's address.
+        kinds = {(item.get('evidence') or {}).get('kind') == 'caption' for item in (place, old)}
+        scripts = {bool(re.search('[가-힣]', item.get('name') or '')) for item in (place, old)}
+        return len(kinds) == 2 and len(scripts) == 2
+
     for place in places:
         name = normalized_place_name(place.get('name'))
         twin = next((old for old in result if name and detailed_korean_address(place.get('address')) and
                      same_building(place['address'], old.get('address')) and (other := normalized_place_name(old.get('name'))) and
                      re.findall(r'\d+', name) == re.findall(r'\d+', other) and
-                     (name in other or other in name or difflib.SequenceMatcher(None, name, other).ratio() >= .75)), None)
+                     (name in other or other in name or translated_sign(place, old) or difflib.SequenceMatcher(None, name, other).ratio() >= .75)), None)
         if not twin:
             result.append(place)
             continue
@@ -402,7 +409,9 @@ def verify_korean_pins(places, settings, opener=None, context=''):
             with opener(naver_request(query[:100], client_id, secret), timeout=5) as response:
                 body = json.load(response)
             return naver_results(body) if isinstance(body, dict) else []
-        except (urllib.error.URLError, ValueError, OSError, TypeError):
+        except (urllib.error.URLError, ValueError, OSError, TypeError) as exc:
+            print(json.dumps({'stage': 'naver_error', 'reason': type(exc).__name__, 'status': getattr(exc, 'code', None)}),
+                  file=sys.stderr, flush=True)
             return []
 
     def find(place):
@@ -1566,8 +1575,13 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
             new_events, _ = normalize_ai_events(bundle, caption, [], transcripts, chunk, ai_only=True,
                                                 posted=post_date(post.get('source_url')))
             places.extend(new_places)
-            events.extend({**event, 'needs_review': False, 'notes': []}
-                          for event in new_events if supported_event(event))
+            kept = [{**event, 'needs_review': False, 'notes': []} for event in new_events if supported_event(event)]
+            if len(kept) < len(bundle['events']):
+                # Counts and fixed messages only; no post text.
+                print(json.dumps({'stage': 'events_dropped', 'returned': len(bundle['events']), 'grounded': len(new_events),
+                                  'kept': len(kept), 'notes': sorted({note for event in new_events for note in event['notes']})},
+                                 ensure_ascii=False), file=sys.stderr, flush=True)
+            events.extend(kept)
             summaries.append((bundle['title'], bundle['summary']))
         # The AI-only route normally skips OCR. Read a bounded visual sample only
         # when the caption or model description indicates a shopping post. A menu

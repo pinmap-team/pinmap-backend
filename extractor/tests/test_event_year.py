@@ -64,6 +64,21 @@ class EventYearTests(unittest.TestCase):
         invented = {**event, 'evidence': '다른 전시 12.05(SAT)'}
         self.assertEqual(normalize_ai_events({'events': [invented]}, caption, [], [], [], ai_only=True)[0], [])
 
+    def test_caption_confirms_what_an_image_quote_left_out(self):
+        caption = 'Glampalm POP-UP STORE\nBackstage In Seongsu\n\n12.05(SAT) ~ 12.13(SUN)\n서울 성동구 성수이로72'
+        base = {'title': 'Backstage In Seongsu', 'source': 'image', 'evidence_file': 'a.jpg', 'evidence': 'POP-UP STORE'}
+        image = [{'source_file': 'a.jpg'}]
+        def read(events, text=caption):
+            found, _ = normalize_ai_events({'events': events}, text, [], [], image, ai_only=True, posted=date(2026, 11, 30))
+            return [(e['title'], e['start_date'], e['end_date']) for e in found if supported_event(e)]
+        expected = [('Backstage In Seongsu', '2026-12-05', '2026-12-13')]
+        for date_text in ('12.05(SAT) ~ 12.13(SUN)', 'DEC 5-13', None):
+            self.assertEqual(read([{**base, 'date_text': date_text}]), expected)
+        self.assertEqual(read([{**base, 'title': '없는 전시', 'date_text': None}]), [])
+        # Two date lines or two events leave the date undecided.
+        self.assertEqual(read([{**base, 'date_text': None}], caption + '\n12.20 휴무'), [])
+        self.assertEqual(read([{**base, 'date_text': None}, {**base, 'title': 'Glampalm', 'date_text': None}]), [])
+
 
 if __name__ == '__main__':
     unittest.main()

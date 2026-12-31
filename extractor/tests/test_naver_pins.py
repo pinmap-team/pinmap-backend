@@ -72,6 +72,17 @@ class NaverPinTests(unittest.TestCase):
                                       {'name': '다른가게', 'address': address}], '📍 지이소 안국')
         self.assertEqual([place['name'] for place in places], ['지이소 안국', '다른가게'])
 
+    def test_foreign_sign_at_the_caption_address_is_the_same_place(self):
+        address = '서울 종로구 북촌로2길 2-3'
+        def place(name, kind, address=address):
+            return {'name': name, 'address': address, 'evidence': {'kind': kind}}
+        caption = '카페 레이어드 ' + address
+        for pair in ([place('카페 레이어드', 'caption'), place('CAFE LAYERED', 'video_frame')],
+                     [place('CAFE LAYERED', 'video_frame'), place('카페 레이어드', 'caption')]):
+            self.assertEqual([p['name'] for p in merge_same_building(pair, caption)], ['카페 레이어드'])
+        both = [place('카페 레이어드', 'caption'), place('OTHER SHOP', 'caption')]
+        self.assertEqual(len(merge_same_building(both, caption)), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

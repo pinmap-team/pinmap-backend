@@ -355,7 +355,8 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
                                 if part.get('source_file') == filename))
         if ai_only and source in ('image', 'video_frame'):
             # In this mode the model's exact visual quotation replaces OCR.
-            source_text = quote
+            # The caption may still confirm a title or date the quotation left out.
+            source_text = quote + '\n' + caption
         letters = _letters(source_text)
         if source in ('audio', 'ocr') and _letters(quote) not in letters:
             continue
@@ -371,6 +372,13 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
         if grounded_date and len(dates) < 2:
             # An unreadable or reversed range keeps the explicit dates above.
             dates = dates_near_post(raw_date, posted) or dates
+        if not dates and not several:
+            # A lone event takes the only date line of the caption when the model gave
+            # no date text, or one in a form that cannot be read such as "DEC 5-13".
+            lines = [(line.strip(), dates_near_post(line, posted) or explicit_dates(line)) for line in caption.splitlines()]
+            lines = [(line, value) for line, value in lines if value]
+            if len(lines) == 1:
+                raw_date, dates, grounded_date = lines[0][0][:180], lines[0][1], True
         notes = []
         if not grounded_date:
             raw_date = None

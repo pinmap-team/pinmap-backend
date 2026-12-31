@@ -17,7 +17,7 @@ function response() {
 }
 function setup({email = 'owner@example.com', subscription = false, checkout = false,
   transactionStatus = 'completed', cancelFails = false,
-  deleteFails = false, authorized = true} = {}) {
+  deleteFails = false, authorized = true, providers = ['google'], apple = {}} = {}) {
   const calls = [];
   const billing = {
     id: (value, prefix) => prefix === 'txn' ? value === transactionId : value === subscriptionId,
@@ -37,7 +37,7 @@ function setup({email = 'owner@example.com', subscription = false, checkout = fa
     const path = new URL(url).pathname;
     calls.push({kind: 'fetch', path, method: options.method || 'GET', headers: options.headers});
     if (path.includes('/admin/users/'))
-      return options.method === 'DELETE' ? reply({}, deleteFails ? 503 : 200) : reply({email});
+      return options.method === 'DELETE' ? reply({}, deleteFails ? 503 : 200) : reply({email, app_metadata: {providers}});
     if (path.endsWith('/pinmap_subscriptions'))
       return reply(subscription ? [{subscription_id: subscriptionId, environment: 'live'}] : []);
     if (path.endsWith('/pinmap_billing_checkouts'))
@@ -51,6 +51,7 @@ function setup({email = 'owner@example.com', subscription = false, checkout = fa
       authenticatedUser: async () => authorized ? {status: 200, userId} : {status: 401}},
     '../config/keys.cjs': {getKey: () => secret},
     '../lib/billing': billing,
+    '../lib/apple-account': apple,
     './auth/test-login': {email: 'pinmap2026@gmail.com'}
   };
   const context = {module: {exports: {}}, exports: {}, require: name => mock[name],
@@ -112,4 +113,24 @@ test('failed account deletion reports failure after billing cancellation', async
   await app.handler({method: 'DELETE', headers: {authorization: 'Bearer valid-token'}}, res);
   assert.equal(res.code, 503);
   assert.equal(res.body.error, 'account_delete_failed');
+});
+
+test('Apple accounts are deleted first and then revoked, and a missing token never blocks deletion', async () => {
+  const run = async apple => {
+    const app = setup({providers: ['apple'], apple}), res = response();
+    await app.handler({method: 'DELETE', headers: {authorization: 'Bearer valid-token'}}, res);
+    return {res, calls: app.calls};
+  };
+  let revokedWith = null;
+  const base = {appleConfig: () => ({}), readToken: async () => 'refresh', revoke: async (_c, token) => {revokedWith = token; return true;}};
+  let result = await run(base);
+  assert.equal(result.res.code, 200);
+  assert.equal(JSON.stringify(result.res.body), '{"deleted":true,"appleRevoked":true}');
+  assert.equal(revokedWith, 'refresh');
+  for (const apple of [{...base, appleConfig: () => null}, {...base, readToken: async () => null},
+    {...base, readToken: async () => {throw Error('storage');}}, {...base, revoke: async () => false}]) {
+    result = await run(apple);
+    assert.equal(JSON.stringify(result.res.body), '{"deleted":true,"appleRevoked":false}');
+    assert(result.calls.some(call => call.method === 'DELETE' && call.path.includes('/admin/users/')));
+  }
 });

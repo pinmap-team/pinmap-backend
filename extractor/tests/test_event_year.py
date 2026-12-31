@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from event_extraction import dates_near_post, normalize_ai_events, post_date, supported_event
+from event_extraction import dates_near_post, dedupe_events, normalize_ai_events, post_date, supported_event
 
 POSTED = date(2026, 12, 4)
 
@@ -78,6 +78,35 @@ class EventYearTests(unittest.TestCase):
         # Two date lines or two events leave the date undecided.
         self.assertEqual(read([{**base, 'date_text': None}], caption + '\n12.20 휴무'), [])
         self.assertEqual(read([{**base, 'date_text': None}, {**base, 'title': 'Glampalm', 'date_text': None}]), [])
+
+    def test_openai_style_answers_for_one_caption_event_are_kept(self):
+        caption = ('Glampalm POP-UP STORE\nBackstage In Seongsu\n\n📆12.05(SAT) ~ 12.13(SUN)\n'
+                   '📍서울 성동구 성수이로72 [글램팜 팝업]')
+        base = {'title': 'Glampalm POP-UP STORE', 'source': 'caption', 'evidence_file': '', 'event_type': 'pop_up',
+                'evidence': 'Glampalm POP-UP STORE', 'date_text': '12.05(SAT) ~ 12.13(SUN)'}
+        def read(**changes):
+            found, _ = normalize_ai_events({'events': [{**base, **changes}]}, caption, [], [], [{'source_file': 'a.jpg'}],
+                                           ai_only=True, posted=date(2026, 11, 30))
+            return [(e['title'], e['start_date'], e['end_date']) for e in found if supported_event(e)]
+        expected = [('Glampalm POP-UP STORE', '2026-12-05', '2026-12-13')]
+        for changes in ({'evidence_file': 'a.jpg'}, {'evidence_file': 'caption'}, {'source': 'image'},
+                        {'evidence': '글램팜 팝업 12.05(SAT) ~ 12.13(SUN) 성수이로72'},
+                        {'title': '글램팜 성수 팝업스토어', 'evidence': '12.05(SAT) ~ 12.13(SUN)'}):
+            with self.subTest(changes):
+                self.assertEqual(read(**changes), expected)
+        self.assertEqual(read(evidence='없는 문구 12.05(SAT)'), [])
+        self.assertEqual(read(evidence='없는 문구', source='image'), [])
+
+    def test_one_event_named_twice_is_merged_but_different_events_stay(self):
+        def event(title, venue='연희정음', end='2026-12-13', **more):
+            return {'title': title, 'venue_name': venue, 'start_date': '2026-12-04', 'end_date': end, **more}
+        sentence = event('무인양품이 연희정음에서 MUJI Logue 3 「향이 쌓이는 자리」를 연다.', '연희정음 1~3층', address='연희맛로 17-3')
+        name = event('MUJI Logue 3 「향이 쌓이는 자리」')
+        for pair in ([sentence, name], [name, sentence]):
+            merged = dedupe_events(pair)
+            self.assertEqual([(e['title'], e['address']) for e in merged], [(name['title'], '연희맛로 17-3')])
+        self.assertEqual(len(dedupe_events([name, event(sentence['title'], '다른 전시장')])), 2)
+        self.assertEqual(len(dedupe_events([name, event(sentence['title'], end='2026-12-20')])), 2)
 
 
 if __name__ == '__main__':

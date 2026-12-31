@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
+import sys
 import urllib.request
 
 from ai_input import compact_analysis_input
@@ -214,6 +215,14 @@ def extract_text_events(caption, rows=(), transcripts=()):
     return dedupe_events(events)
 
 
+def same_event(left, right):
+    """The same dates and venue, with one title written inside the other."""
+    names = sorted((_letters(item.get('title')) for item in (left, right)), key=len)
+    venues = sorted((_letters(item.get('venue_name')) for item in (left, right)), key=len)
+    return (bool(left.get('start_date') and left.get('end_date')) and len(names[0]) >= 6 and names[0] in names[1] and
+            venues[0] in venues[1] and all(left.get(field) == right.get(field) for field in ('start_date', 'end_date')))
+
+
 def dedupe_events(events):
     result = []
     for event in events:
@@ -221,7 +230,13 @@ def dedupe_events(events):
         date = event.get('start_date') or event.get('date_text')
         old = next((item for item in result if re.sub(r'\W+', '', (item.get('title') or '').casefold()) == key
                     and (item.get('start_date') or item.get('date_text')) == date), None)
-        if not old:
+        if not old and (twin := next((item for item in result if same_event(item, event)), None)):
+            # One post can announce an event in a sentence and again by its bare name.
+            short, long = sorted((twin, event), key=lambda item: len(_letters(item.get('title'))))
+            merged = {**short, **{field: short.get(field) or long.get(field)
+                                  for field in ('time_text', 'venue_name', 'address')}}
+            result[result.index(twin)] = merged
+        elif not old:
             result.append(event)
         elif sum(bool(event.get(field)) for field in ('start_date', 'end_date', 'time_text', 'venue_name', 'address')) > sum(
                 bool(old.get(field)) for field in ('start_date', 'end_date', 'time_text', 'venue_name', 'address')):
@@ -334,6 +349,13 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
     found = []
     # Only a list of events can lend one event's date to another.
     several = len({str(item.get('title')).strip() for item in parsed.get('events', []) if isinstance(item, dict)}) > 1
+    caption_letters = _letters(caption)
+    caption_lines = [line.strip() for line in caption.splitlines() if line.strip()]
+
+    def reject(reason):
+        # Fixed reasons only; no post text.
+        print(json.dumps({'stage': 'event_rejected', 'reason': reason}), file=sys.stderr, flush=True)
+
     for item in parsed.get('events', [])[:40]:
         if not isinstance(item, dict) or any(not isinstance(item.get(field), str)
                                              for field in ('title', 'evidence', 'evidence_file', 'source')):
@@ -341,12 +363,24 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
         title, quote = item['title'].strip()[:120], item['evidence'].strip()[:300]
         filename = item['evidence_file'].strip()
         source = item.get('source')
+        if _letters(quote) and _letters(quote) in caption_letters and (
+                source == 'caption' or source in ('image', 'video_frame', 'ocr') and filename not in image_files):
+            source, filename = 'caption', ''  # The quotation itself proves where it came from.
+        elif source == 'caption':
+            # A name and a date copied from separate caption lines form one quotation.
+            words = [_letters(word) for word in quote.split()]
+            line = (next((line for line in caption_lines if _letters(title) and _letters(title) in _letters(line)), None)
+                    or next((line for line in caption_lines if EVENT_CUE.search(line)), None))
+            if line and any(words) and all(word in caption_letters for word in words):
+                quote, filename = line[:300], ''
         if (source not in ('caption', 'image', 'video_frame', 'ocr', 'audio') or
                 not title or not quote or (source == 'caption' and filename) or
                 (source in ('image', 'video_frame', 'ocr') and filename not in image_files) or
                 (source == 'audio' and filename not in audio_files)):
+            reject('source_file')
             continue
-        if not _letters(quote) or source == 'caption' and _letters(quote) not in _letters(caption):
+        if not _letters(quote) or source == 'caption' and _letters(quote) not in caption_letters:
+            reject('quote_not_in_caption')
             continue
         source_text = (caption if source == 'caption' else
                        ' '.join(line for row in rows if row.get('source_file') == filename
@@ -392,9 +426,15 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
             notes.append('종료일이 명시되지 않았습니다.')
         if not _letters(title) or _letters(title) not in letters:
             if source in ('caption', 'audio', 'ocr'):
-                if not EVENT_CUE.search(quote):
+                # A model may translate or shorten the name. A lone event then takes the
+                # caption line that announces it, so the title is still the post's own words.
+                line = quote if EVENT_CUE.search(quote) else None
+                if not line and source == 'caption' and not several:
+                    line = next((line for line in caption_lines if EVENT_CUE.search(line)), None)
+                if not line:
+                    reject('title_not_in_source')
                     continue
-                title = quote[:120]
+                title = line[:120]
             else:
                 notes.append('행사 이름의 원문 근거를 확인해 주세요.')
         if source in ('image', 'video_frame') and _letters(quote) not in letters:

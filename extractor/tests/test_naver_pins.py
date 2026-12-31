@@ -62,6 +62,17 @@ class NaverPinTests(unittest.TestCase):
             answers = {'연희정음': [item(name, address, 37.57, 126.93)]}
             self.assertEqual(verify_korean_pins([place], KEYS, self.search(answers)), count)
 
+    def test_district_added_by_the_model_is_corrected_by_the_exact_venue(self):
+        real = '서울특별시 서대문구 연희맛로 17-3'
+        for name, address, caption, count in (
+                ('연희정음', real, '연희정음 (연희맛로 17-3)', 1), ('다른집', real, '연희정음 (연희맛로 17-3)', 0),
+                ('연희정음', '서울특별시 서대문구 연희맛로 17', '연희정음 (연희맛로 17-3)', 0),
+                ('연희정음', real, '서울 마포구 연희맛로 17-3', 0)):  # The post itself says 마포구.
+            place = {'name': '연희정음', 'address': '서울 마포구 연희맛로 17-3', 'coordinates': {'lat': 37.5621, 'lng': 126.9265}}
+            answers = {'연희정음': [item(name, address, 37.5667, 126.9293)]}
+            self.assertEqual(verify_korean_pins([place], KEYS, self.search(answers), caption=caption), count)
+            self.assertEqual(place['address'], real if count else '서울 마포구 연희맛로 17-3')
+
     def test_no_keys_or_foreign_places_make_no_request(self):
         opener = self.search({})
         place = {'name': 'Times Square', 'address': 'New York', 'coordinates': {'lat': 40.758, 'lng': -73.985}}

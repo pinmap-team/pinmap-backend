@@ -397,12 +397,13 @@ def same_building(left, right):
                 compatible_place_addresses(left, right))
 
 
-def verify_korean_pins(places, settings, opener=None, context=''):
+def verify_korean_pins(places, settings, opener=None, context='', caption=''):
     """Replace model-estimated Korean coordinates with Naver's when the venue is certain."""
     client_id, secret = (settings.get(name, '').strip() for name in ('NAVER_CLIENT_ID', 'NAVER_CLIENT_SECRET'))
     if not client_id or not secret:
         return 0
     opener = opener or urllib.request.urlopen
+    context_text = normalized_place_name(caption)
 
     def search(query):
         try:
@@ -425,6 +426,13 @@ def verify_korean_pins(places, settings, opener=None, context=''):
                 for item in search(query):
                     if item.get('coordinates') and same_building(address, item['address']):
                         return item
+            # A model may add the wrong district to "연희맛로 17-3". One venue with the exact
+            # name on the same street and number settles it, and corrects the address.
+            same = [item for item in (search(name) if name and building else []) if item.get('coordinates') and
+                    set(BUILDING.findall(address)) & set(BUILDING.findall(item['address'])) and
+                    normalized_place_name(item['name']) == normalized_place_name(name)]
+            if len(same) == 1 and not (context_text and district and normalized_place_name(district[0]) in context_text):
+                return {**same[0], 'replace_address': True}
         elif name and BUILDING.search(address) and not re.match(REGION, address):
             # "연희맛로 17-3" without a city: the same road can exist elsewhere, so the name must match too.
             for query in (name, address + ' ' + name):
@@ -459,7 +467,8 @@ def verify_korean_pins(places, settings, opener=None, context=''):
         if item:
             place.pop('coordinate_conflict', None)
             place.update(coordinates=item['coordinates'], coordinate_source='naver_local_search',
-                         map_selection='naver_local_search', address=place.get('address') or item['address'])
+                         map_selection='naver_local_search',
+                         address=item['address'] if item.get('replace_address') else place.get('address') or item['address'])
     return sum(bool(item) for item in found)
 
 
@@ -978,6 +987,7 @@ def request_json_with_retry(request, opener=None, sleeper=None, timeout=180):
                                       'host': urlparse(getattr(request, 'full_url', '')).hostname}),
                           file=sys.stderr, flush=True)
                     raise
+                print(json.dumps({'stage': 'ai_retry', 'status': exc.code, 'attempt': attempt + 1}), file=sys.stderr, flush=True)
                 retry_after = exc.headers.get('Retry-After') if exc.headers else None
                 delay = min(15, max(1, int(retry_after))) if retry_after and retry_after.isdigit() else 2 ** attempt
                 sleeper(delay)
@@ -1622,7 +1632,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
         if places and events:
             places = without_event_title_places(places, events)
         with measure_stage(context, 'map_verify'):
-            counts['naver_pins'] = verify_korean_pins(places, settings)
+            counts['naver_pins'] = verify_korean_pins(places, settings, caption=caption)
         missing = sum(not valid_world_point(place.get('coordinates')) for place in places)
         eligible = sum(not valid_world_point(place.get('coordinates')) and
                        bool(place.get('address') or len(place.get('name') or '') >= 3) for place in places)

@@ -4,6 +4,7 @@ import math
 import re
 import unicodedata
 import time
+import urllib.error
 import urllib.request
 
 MODEL = 'gemini-decision-1'
@@ -71,6 +72,9 @@ def call(input_data, questions, settings):
         if not isinstance(answers, dict):
             raise ValueError('invalid decision response')
         return answers
+    except urllib.error.HTTPError as exc:
+        print(json.dumps({'stage': 'ai_http_error', 'status': exc.code, 'step': 'decision'}), flush=True)
+        raise
     finally:
         # Never log input text, credentials or provider error bodies.
         print(json.dumps({'stage': 'decision_timing', 'model': model,

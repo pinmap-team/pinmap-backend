@@ -167,6 +167,24 @@ def normalized_place_name(value):
     return re.sub(r'[^0-9a-z가-힣]', '', value.casefold())
 
 
+def drop_vague_duplicates(places):
+    """Separate image chunks can name one venue twice, once with only a district."""
+    result = []
+    for place in places:
+        name, area = (normalized_place_name(place.get(field)) for field in ('name', 'address'))
+        fuller = [other for other in places if other is not place and name and
+                  normalized_place_name(other.get('name')) == name and
+                  len(normalized_place_name(other.get('address'))) > len(area) and
+                  area in normalized_place_name(other.get('address'))]
+        if not fuller or detailed_korean_address(place.get('address')):
+            result.append(place)
+        elif (len(fuller) == 1 and valid_world_point(place.get('coordinates')) and
+              not fuller[0].get('coordinate_conflict') and not valid_world_point(fuller[0].get('coordinates'))):
+            fuller[0].update({key: place[key] for key in ('coordinates', 'coordinate_source', 'map_selection')
+                              if key in place})
+    return result
+
+
 def without_event_title_places(places, events):
     """Keep event titles out of map pins while preserving named venues."""
     titles = {normalized_place_name(event.get('title')) for event in events}
@@ -840,6 +858,11 @@ def request_json_with_retry(request, opener=None, sleeper=None, timeout=180):
                     return json.load(response)
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                    # The status code separates a billing or key problem from a bad
+                    # answer. Never log the error body, request or credentials.
+                    print(json.dumps({'stage': 'ai_http_error', 'status': exc.code,
+                                      'host': urlparse(getattr(request, 'full_url', '')).hostname}),
+                          file=sys.stderr, flush=True)
                     raise
                 retry_after = exc.headers.get('Retry-After') if exc.headers else None
                 delay = min(15, max(1, int(retry_after))) if retry_after and retry_after.isdigit() else 2 ** attempt
@@ -1439,7 +1462,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                     previous['coordinate_conflict'] = True
             elif not previous.get('coordinate_conflict') and valid_world_point(new_point):
                 previous.update(coordinates=new_point, coordinate_source='ai_estimate')
-        places = dedupe(list(merged_places.values()))
+        places = drop_vague_duplicates(dedupe(list(merged_places.values())))
         events = dedupe_events(events)
         if places and events:
             places = without_event_title_places(places, events)

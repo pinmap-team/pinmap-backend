@@ -74,7 +74,7 @@ AI_COORDINATES_SCHEMA['properties']['places']['items']['properties'].update({
 
 def analyze_content(caption, rows, images, transcripts, places, events, need_places, need_events, settings, requester,
                     ai_coordinates=False):
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
     if not key:
         return None, None

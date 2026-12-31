@@ -7,7 +7,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import decisions
 from place_server import resolve_missing_addresses, lookup_place_address
-SETTINGS={'PINMAP_DECISIONS_ENABLED':'1','GEMINI_API_KEY':'test'}
+SETTINGS={'MULTIUSER_AI_PROVIDER':'gemini','PINMAP_DECISIONS_ENABLED':'1','GEMINI_API_KEY':'test'}
 def answer(value,confidence=.95): return {'type':'choice','choice':value,'confidence':confidence}
 class DecisionsTests(unittest.TestCase):
     def test_openai_decisions_use_separate_provider_and_keep_gemini_available(self):
@@ -58,6 +58,11 @@ class DecisionsTests(unittest.TestCase):
         with patch('decisions.call',return_value={
                 'kind':answer('place', .96),'category':answer('recipe', .65)}):
             self.assertEqual(decisions.classify('모호한 게시물',SETTINGS)['status'],'low_confidence')
+    def test_category_threshold_follows_the_provider(self):
+        openai={'MULTIUSER_AI_PROVIDER':'openai','PINMAP_DECISIONS_ENABLED':'1','OPENAI_API_KEY':'test'}
+        for settings,status in ((SETTINGS,'classified'),(openai,'low_confidence')):
+            with patch('decisions.call',return_value={'kind':answer('event'),'category':answer('recipe',.72)}):
+                self.assertEqual(decisions.classify('팝업',settings)['status'],status)
     def test_batch_validates_ids_and_abstention(self):
         tasks=[{'id':'venue_'+str(i),'name':'모래','context':'합정 카페',
                 'candidates':[{'name':'모래','address':'서울 마포구'}]} for i in range(3)]

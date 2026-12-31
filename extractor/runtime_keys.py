@@ -70,11 +70,8 @@ def get_key(name, environ=None):
 
 
 def select_ai_provider(settings):
-    """Gemini is the default. OpenAI runs only when it is selected and its key exists."""
-    provider = (settings.get('MULTIUSER_AI_PROVIDER') or '').strip().lower() or 'gemini'
-    if (provider == 'openai' and not (settings.get('OPENAI_API_KEY') or '').strip()
-            and (settings.get('GEMINI_API_KEY') or '').strip()):
-        provider = 'gemini'
-    settings['MULTIUSER_AI_PROVIDER'] = provider
+    """OpenAI is the default. Users consent to one named recipient, so a missing key must
+    stop the analysis, never send their content to the other provider."""
+    settings['MULTIUSER_AI_PROVIDER'] = (settings.get('MULTIUSER_AI_PROVIDER') or '').strip().lower() or 'openai'
     settings['MULTIUSER_MODEL'] = (settings.get('MULTIUSER_MODEL') or '').strip() or 'gemini-3.5-flash-lite'
     return settings

@@ -231,7 +231,7 @@ def dedupe_events(events):
 
 def ai_extract_events(caption, rows, transcripts, images, settings, requester):
     """Ask an AI only for event candidates; retain evidence and review status."""
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     if provider not in ('gemini', 'openai'):
         return [], '행사 일정 AI 제공자 설정이 올바르지 않습니다.'
     key = settings.get('GEMINI_API_KEY', '').strip() if provider == 'gemini' else settings.get('OPENAI_API_KEY', '').strip()

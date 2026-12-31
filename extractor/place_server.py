@@ -631,7 +631,7 @@ def resolve_missing_addresses(places, caption='', max_workers=None, use_ai=True)
             decision = decisions.get(decision_key)
             decision_selected = False
             if decision:
-                provider = decision_settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+                provider = decision_settings.get('MULTIUSER_AI_PROVIDER', 'openai')
                 place['map_validation'] = {'source': provider + '_decisions', **decision}
                 if decision['status'] == 'selected':
                     selected = tasks_by_id[decision_key]['candidates'][decision['index']]
@@ -1090,7 +1090,7 @@ def transcribe_videos(files, work):
 
 def ai_extract(caption, rows, images, transcripts, screen_text=None):
     settings = ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('GEMINI_API_KEY', '').strip() if provider == 'gemini' else settings.get('OPENAI_API_KEY', '').strip()
     if not key:
         return [], ('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY') + '가 없어 AI 분석을 실행하지 않았습니다.'
@@ -1180,7 +1180,7 @@ def ai_extract(caption, rows, images, transcripts, screen_text=None):
 def ai_post_summary(caption, observed_text, places, events=None, images=(), transcripts=()):
     """Return a source-grounded title and detailed content description."""
     settings = ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('GEMINI_API_KEY', '').strip() if provider == 'gemini' else settings.get('OPENAI_API_KEY', '').strip()
     if not key:
         return None, None, 'AI 분석 키가 없어 게시물 제목과 설명을 생성하지 못했습니다.'
@@ -1470,7 +1470,7 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
     files = media_files(media_root, post['post_id'])
     notes, places, events, summaries, product_rows = [], [], [], [], []
     settings = ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
     context['ocr_rows'] = []
     counts.update(ai_only=1, ocr_images=0, ocr_skipped=1)
@@ -1737,7 +1737,7 @@ def complete_ai_analysis(caption, rows, images, transcripts, screen_text, places
         unified_places = False
         context['counts']['complete_event_roundup'] = 1
     settings = ai_settings()
-    provider_key = settings.get('GEMINI_API_KEY' if settings.get('MULTIUSER_AI_PROVIDER', 'gemini') == 'gemini' else 'OPENAI_API_KEY')
+    provider_key = settings.get('GEMINI_API_KEY' if settings.get('MULTIUSER_AI_PROVIDER', 'openai') == 'gemini' else 'OPENAI_API_KEY')
     if (os.getenv('PINMAP_UNIFIED_ANALYSIS', '1') != '0' and provider_key
             and not unified_places and not need_events):
         # Only a summary remains: use the smaller summary schema directly, once.
@@ -1866,7 +1866,7 @@ def collect_link(url, mode, media_root=None, browser_profile=None):
 def ai_match_location_images(locations, image_files, ffmpeg):
     """Pair visibly named places with source slides using the selected AI provider."""
     settings = ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('OPENAI_API_KEY' if provider == 'openai' else 'GEMINI_API_KEY', '').strip()
     if provider not in ('gemini', 'openai') or not key or not image_files:
         return {}
@@ -2261,7 +2261,7 @@ def recommend_course(request, settings=None, ask=None):
             raise ValueError('추천할 장소 정보가 올바르지 않습니다.')
         ids.append(place['id'])
     settings = settings if settings is not None else ai_settings()
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()
     if not key:
         raise RuntimeError('AI 추천이 설정되지 않았습니다.')

@@ -5,7 +5,7 @@ const handler = require('../api/content-extract');
 const names = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'PINMAP_EXTRACTOR_ORIGIN', 'PINMAP_EXTRACTOR_TOKEN'];
 const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature';
 const post = 'https://www.instagram.com/p/Example123/';
-const user = {id: '123e4567-e89b-42d3-a456-426614174000', is_anonymous: false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}};
+const user = {id: '123e4567-e89b-42d3-a456-426614174000', is_anonymous: false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'openai',at:'2026-12-31T00:00:00Z'}}};
 
 function response() {
   return {code: 200, headers: {}, setHeader(name, value) {this.headers[name] = value; return this;},

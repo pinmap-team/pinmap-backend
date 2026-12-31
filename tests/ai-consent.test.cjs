@@ -2,9 +2,9 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {granted}=require('../lib/ai-consent');
 const Save=require('../api/content-save'),Extract=require('../api/content-extract'),Course=require('../lib/course-recommend.cjs');
 const uid='123e4567-e89b-42d3-a456-426614174000',post='https://www.instagram.com/p/New/';
-const ok={agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'};
-const denied={missing:undefined,withdrawn:{...ok,agreed:false},older:{...ok,version:0},'another provider':{...ok,provider:'openai'},undated:{...ok,at:''},text:'true'};
-test('only a current, dated consent for Gemini counts',()=>{
+const ok={agreed:true,version:1,provider:'openai',at:'2026-12-31T00:00:00Z'};
+const denied={missing:undefined,withdrawn:{...ok,agreed:false},older:{...ok,version:0},'another provider':{...ok,provider:'google-gemini'},undated:{...ok,at:''},text:'true'};
+test('only a current, dated consent for the current provider counts',()=>{
  assert.equal(granted({pinmap_ai_consent:ok}),true);assert.equal(granted(undefined),false);
  for(const [name,value] of Object.entries(denied))assert.equal(granted({pinmap_ai_consent:value}),false,name);
 });

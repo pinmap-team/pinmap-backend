@@ -1,4 +1,10 @@
-# Gemini 설정
+# Gemini 전환 안내 (보류)
+
+**2026-12-31 결정: 운영은 OpenAI로 하고, Gemini 전환은 유료 키를 준비한 뒤로 미룬다.** 아래는 그때 쓸 내용이다. 전환할 때는 다음을 한 번에 바꾼다.
+
+1. `lib/ai-consent.js`와 웹 `ai-consent.js`의 `PROVIDER`를 `google-gemini`로 바꾸고 동의 화면과 `privacy.html`의 받는 곳·보내는 내용을 고친다. 저장된 동의에는 제공자가 들어 있어 **OpenAI에 동의한 사용자에게 다시 묻는다**(테스트로 확인).
+2. Cloud Run의 `MULTIUSER_AI_PROVIDER`를 `gemini`로 바꾼다. 키가 없어도 다른 제공자로 넘어가지 않는다.
+3. 결제: 새 계정은 선불(Prepay) 방식이며, 잔액이 0이면 연결된 모든 키가 `HTTP 402`로 멈추고 무료로 자동 전환되지 않는다([문서](https://aistudio.google.com/docs/billing)). 2026-12-31 시험의 402 7건도 결제 계정을 연결하고 크레딧을 사지 않은 동안에만 났고, 연결을 풀자 사라졌다.
 
 2026-12-31 기준. 공식 문서: [추가 약관](https://ai.google.dev/gemini-api/terms) (2026-03-23 시행), [요금](https://ai.google.dev/gemini-api/docs/pricing), [모델 종료 일정](https://ai.google.dev/gemini-api/docs/deprecations).
 
@@ -20,19 +26,19 @@
 
 | 이름 | 값 | 설명 |
 |---|---|---|
-| `MULTIUSER_AI_PROVIDER` | `gemini` | **현재 운영 값은 `openai`라 바꿔야 한다** |
+| `MULTIUSER_AI_PROVIDER` | `gemini` | 지금 운영 값은 `openai` |
 | `GEMINI_API_KEY` | 비밀 값 | Google AI Studio에서 받은 키. 앞뒤 공백과 따옴표 없이 넣는다 |
 | `MULTIUSER_MODEL` | `gemini-3.5-flash-lite` | 비워 두어도 이 값이 기본이다 |
 | `PINMAP_DECISIONS_ENABLED` | `1` | 카테고리 분류를 켠다 |
 | `PINMAP_WHISPER_MODEL` | `/opt/pinmap-models/ggml-base.bin` | 이미지에 이미 들어 있다 |
 | `PINMAP_GEMINI_AUDIO` | 비움 | `1`이면 음성 파일을 Gemini로 보내 전사한다. **동의 화면과 처리방침은 "음성을 글자로 바꾼 내용"만 보낸다고 안내하므로, 문구와 동의 버전을 먼저 바꾸기 전에는 공개 게시물 시험에서만 켠다** |
-| `OPENAI_API_KEY`, `PINMAP_PLACE_AI_MODEL` | 삭제 | 남겨 두어도 제공자가 `gemini`이면 쓰지 않는다 |
+| `OPENAI_API_KEY`, `PINMAP_PLACE_AI_MODEL` | 삭제 | 되돌릴 때 필요하므로 전환이 끝난 뒤 지운다. 제공자가 `gemini`이면 쓰지 않는다 |
 
 **Vercel `pinmap-backend` (Production)**
 
 | 이름 | 값 | 설명 |
 |---|---|---|
-| `GEMINI_API_KEY` | 비밀 값 | 요약 제목용. 없으면 제목만 비고 저장은 된다 |
+| `GEMINI_API_KEY` | 비밀 값 | 요약 제목용. 앱에서 이 제목을 표시하지 않으므로 없어도 된다 |
 
 `PINMAP_KEYS_MASTER_KEY`를 쓰더라도 두 키는 현재 암호화 파일에 없으므로 위 환경변수에서 읽는다.
 

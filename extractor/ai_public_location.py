@@ -54,7 +54,7 @@ def _read_source(url, opener=None):
 
 
 def _search_sources(name, area, settings, requester, query_hint=''):
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     district = area.split()[-1]
     prompt = (f'Find a public listing page for the Korean venue "{name}" in "{area}". '
               f'Search for `"{name}" "{district}" address` and cite the exact venue page. '

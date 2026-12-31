@@ -24,9 +24,12 @@
 
 ### AI 제공자
 
-모든 AI 기능의 기본 제공자는 Gemini이며 `GEMINI_API_KEY`만 있으면 된다. 환경변수, 전환 순서, 요금 등급별 데이터 이용 차이는 [`GEMINI.md`](GEMINI.md)에 정리했다. 키를 웹 앱, 브라우저 환경변수, Git에 넣지 않는다.
+운영 제공자는 OpenAI다(2026-12-31 결정). `MULTIUSER_AI_PROVIDER`를 비워도 OpenAI로 동작하며 `OPENAI_API_KEY`가 필요하다. **키가 없으면 분석이 실패하고 다른 제공자로 넘어가지 않는다.** 사용자가 동의한 곳이 아닌 회사로 콘텐츠가 가는 일을 막기 위해서다. 키를 웹 앱, 브라우저 환경변수, Git에 넣지 않는다.
 
-OpenAI는 선택 사항이다. `MULTIUSER_AI_PROVIDER=openai`와 `OPENAI_API_KEY`가 모두 있을 때만 쓴다. 키가 비어 있으면 Gemini로 동작한다. OpenAI에서는 영상 음성을 `gpt-transcribe`로 전사하고 구간별 시각은 `null`로 둔다. Gemini에서는 이미지에 포함된 로컬 Whisper로 전사한다.
+- OpenAI로 보내는 내용: 게시물 글, 사진, 영상 장면, 캡처, **영상의 음성 파일**(`gpt-transcribe`), 분석한 제목·요약과 장소 이름·주소, 코스 추천의 후보 장소와 입력 조건. 게시물 URL은 보내지 않는다. 음성 전사가 실패하면 이미지 안의 Whisper를 쓴다.
+- 위치를 찾지 못한 장소는 이름과 지역으로 OpenAI 웹 검색을 쓴다.
+- 요청에는 `store: false`를 넣는다. OpenAI 문서 기준으로 API 데이터는 기본적으로 학습에 쓰이지 않고, 오남용 확인 기록은 최대 30일 보관될 수 있다.
+- Gemini로 바꿀 때의 조건과 순서는 [`GEMINI.md`](GEMINI.md)에 있다.
 
 1. 개발자 테스트 API는 인스타그램 게시물·릴스 URL, 테스트 코드, `content_types: ["place", "event"]`를 `POST /api/place-extract`에서 받습니다. 서비스 자체의 일일 분석 횟수 제한은 없습니다. `content_types`를 생략하는 기존 호출은 장소만 분석합니다.
 2. 공식 `POST /api/content-save` 경로는 Supabase 사용자 액세스 토큰을 요구합니다. 사용자를 인증하고 저장 테이블을 확인한 뒤 횟수 제한 없이 Cloud Run에 분석을 요청합니다. 기본적으로 장소와 행사 두 종류를 모두 분석합니다. `POST /api/content-extract`는 일일 횟수 제한이 없는 인증된 추출 전용 경로로 유지됩니다.
@@ -121,8 +124,9 @@ Google·Naver 장소 검색은 최대 4개 요청을 동시에 실행합니다. 
 
 ## Decisions 분류와 선택적 지도 검증
 
-Cloud Run의 `PINMAP_DECISIONS_ENABLED=1`은 기존 `GEMINI_API_KEY`로
-`gemini-decision-1`을 사용합니다. 장소·행사 추출과 제목·요약 생성은 기존 모델에
+Cloud Run의 `PINMAP_DECISIONS_ENABLED=1`은 선택한 제공자로 분류합니다. OpenAI는
+`PINMAP_PLACE_AI_MODEL`, Gemini는 `gemini-decision-1`을 씁니다. 분류를 받아들이는 최소
+신뢰도는 OpenAI 0.8, Gemini 0.7입니다. 장소·행사 추출과 제목·요약 생성은 기존 모델에
 남겨두고, 캡션·OCR·전사·요약 텍스트의 콘텐츠 유형 및 세부 카테고리를 별도로
 분류합니다. `classification`에는 출처·모델·분류값·신뢰도를 저장합니다.
 `content_kind`는 데이터베이스의 장소/행사 배열 일관성 규칙을 계속 따르므로,
@@ -212,6 +216,8 @@ Photo-only collection also accepts mixed photo/video carousel metadata and downl
 동일한 저장 게시물에 장소가 여러 곳이면 한 건씩 순서대로 갱신한다. 저장 시각을 함께 갱신하여 오래된 버전의 다른 요청이 앞선 장소 변경을 덮지 못하게 한다.
 
 ### Distinct summary headings
+
+**Off while the provider is OpenAI.** This step only calls Gemini and the app has not shown the heading since 2026-12-28, so nothing is sent and the field stays empty. The rest of this section applies only when the consent provider is `google-gemini`.
 
 Apply `database/010_summary_title.sql` before deployment. `ai_title` identifies the content; `ai_summary_title` highlights a supported detail from `ai_summary`. The save API generates the latter with Gemini and validates that it is not a repeated title, that numbers occur in the description, and that the returned evidence is an exact description excerpt. A heading-generation failure does not prevent saving the content.
 

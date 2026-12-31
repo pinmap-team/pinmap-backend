@@ -26,7 +26,7 @@ def estimate_locations(places, settings, requester):
                (place.get('address') or len(place.get('name') or '') >= 3)]
     if not pending:
         return {}, None
-    provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
+    provider = settings.get('MULTIUSER_AI_PROVIDER', 'openai')
     if provider not in ('openai', 'gemini'):
         return {}, 'AI 제공자 설정 오류'
     key = settings.get('GEMINI_API_KEY' if provider == 'gemini' else 'OPENAI_API_KEY', '').strip()

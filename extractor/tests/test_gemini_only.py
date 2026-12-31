@@ -88,6 +88,16 @@ class GeminiOnlyTests(unittest.TestCase):
                     if ':generateContent' in request.full_url:
                         self.assertIn('/models/gemini-3.5-flash-lite:', request.full_url)
 
+    def test_manual_place_search_never_contacts_ai(self):
+        candidates = [{'name': '서울숲', 'address': '서울 성동구 뚝섬로 273', 'coordinates': {'lat': 37.54, 'lng': 127.03}},
+                      {'name': '서울숲', 'address': '서울 성동구 왕십리로 1', 'coordinates': {'lat': 37.55, 'lng': 127.04}}]
+        found = {'status': 'ambiguous', 'provider': 'naver_local_search', 'candidates': candidates}
+        with environment(), patch.object(server, 'lookup_place_address', return_value=found), \
+             patch('urllib.request.urlopen', side_effect=AssertionError('no network')), \
+             patch.object(server, 'verify_maps', side_effect=AssertionError('no AI')):
+            result = server.resolve_places_request({'places': [{'name': '서울숲', 'area_hint': '성동구'}]})
+        self.assertEqual(len(result['places'][0]['map_lookup']['candidates']), 2)
+
     def test_video_speech_stays_on_the_bundled_whisper(self):
         with tempfile.TemporaryDirectory() as temp, environment(MULTIUSER_AI_PROVIDER='openai'):
             work, model = Path(temp), Path(temp) / 'model.bin'

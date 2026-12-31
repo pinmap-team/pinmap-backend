@@ -34,7 +34,7 @@ test('authenticated recommendation uses only owned saved places and validates AI
   try {
     global.fetch=async (url,options)=>{
       calls.push({url:String(url),options});
-      if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false});
+      if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}});
       if(String(url).includes('/rest/v1/pinmap_saved_content'))return json([record]);
       if(String(url).endsWith('/recommend-course'))return json({title:'서울 산책',reason:'가까운 장소를 연결했어요.',place_ids:placeIds});
       throw Error('unexpected fetch');
@@ -58,7 +58,7 @@ test('unknown place and model supplied place IDs cannot become a course', async 
   try {
     let calledExtractor=false;
     global.fetch=async (url)=>{
-      if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false});
+      if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}});
       if(String(url).includes('/rest/v1/pinmap_saved_content'))return json([]);
       calledExtractor=true;throw Error('unexpected extractor call');
     };
@@ -66,7 +66,7 @@ test('unknown place and model supplied place IDs cannot become a course', async 
     await handler({method:'POST',headers:{authorization:`Bearer ${token}`},body:{place_ids:placeIds,count:3,theme:''}},res);
     assert.equal(res.code,400);assert.equal(calledExtractor,false);
     global.fetch=async (url)=>{
-      if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false});
+      if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}});
       if(String(url).includes('/rest/v1/pinmap_saved_content'))return json([record]);
       return json({title:'가짜 코스',reason:'설명',place_ids:[...placeIds.slice(0,2),'place:ffffffff-ffff-ffff-ffff-ffffffffffff:0']});
     };
@@ -107,7 +107,7 @@ test('categories without enough owned places never call AI',async()=>{
  const restore=configure(),originalFetch=global.fetch;
  try {
   global.fetch=async(url)=>{
-   if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false});
+   if(String(url).endsWith('/auth/v1/user'))return json({id:userId,is_anonymous:false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}});
    if(String(url).includes('/rest/v1/pinmap_saved_content'))return json([record]);
    throw Error('AI must not be called');
   };

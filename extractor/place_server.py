@@ -440,7 +440,7 @@ def lookup_place_address(name, settings=None, opener=None, area_hint=None, searc
             'provider': provider, 'candidates': candidates}
 
 
-def resolve_missing_addresses(places, caption='', max_workers=None):
+def resolve_missing_addresses(places, caption='', max_workers=None, use_ai=True):
     notes = []
     if max_workers is None:
         settings = ai_settings()
@@ -482,7 +482,7 @@ def resolve_missing_addresses(places, caption='', max_workers=None):
         if ranked and decisions_enabled(decision_settings) and (not unique_exact or not address_ok):
             decision_tasks.append({'id': 'venue_' + str(index), 'name': place.get('name'),
                                    'context': context_text, 'address': place.get('address'), 'candidates': ranked})
-    decisions = verify_maps(decision_tasks, decision_settings)
+    decisions = verify_maps(decision_tasks, decision_settings) if use_ai else {}
     tasks_by_id = {task['id']: task for task in decision_tasks}
     geocoded = {}
     for place_index, place in enumerate(places):
@@ -621,7 +621,8 @@ def resolve_places_request(request):
             raise ValueError('확인 필요 여부가 올바르지 않습니다.')
         place['needs_review'] = needs_review
         places.append(place)
-    notes = resolve_missing_addresses(places) if places else []
+    # Manual place search uses this route without asking for AI consent.
+    notes = resolve_missing_addresses(places, use_ai=False) if places else []
     return {'schema_version': 1, 'places': places,
             'map_locations': map_locations_from_places(places), 'notes': notes}
 

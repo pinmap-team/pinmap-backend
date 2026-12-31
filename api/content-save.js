@@ -480,6 +480,8 @@ module.exports = async function contentSave(req, res) {
     return res.status(removed.status).json(removed.status === 200
       ? { deleted: removed.deleted } : { error: removed.error });
   }
+  // POST and PATCH both send content to the AI provider.
+  if (!auth.aiConsent) return res.status(403).json({ error: 'ai_consent_required' });
   if (req.method === 'PATCH') {
     let previous;
     try { previous = await existingContent(storage, auth.userId, payload.url, fetch, true); }

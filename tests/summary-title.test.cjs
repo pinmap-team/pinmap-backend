@@ -45,6 +45,7 @@ test('backfill changes only the heading with account and concurrent-edit guards'
   const title='5~70km 코스 선택';let writes=0;
   const result=await backfill({origin:'https://example.test',secret:'server-secret'},0,{
     generator:async()=>title,fetcher:async(url,options)=>{
+      if(String(url).includes('/auth/v1/admin/users/')){assert.equal(options.headers.apikey,'server-secret');return reply({id:'user-1',user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}});}
       if(!options.method)return reply([row]);
       writes++;
       assert.equal(url.searchParams.get('user_id'),'eq.user-1');
@@ -62,7 +63,11 @@ test('backfill skips absent descriptions and existing headings, and reports conf
   options.fetcher=async()=>reply([{...row,ai_summary_title:'5~70km 코스 선택'}]);
   assert.equal((await backfill({origin:'https://example.test'},0,options)).reason,'already_generated');
   assert.equal((await backfill({origin:'https://example.test'},0,{generator:async()=> '5~70km 코스 선택',
-    fetcher:async(u,o)=>reply(o.method?[]:[row])})).reason,'content_changed');
+    fetcher:async(u,o)=>String(u).includes('/auth/')?reply({id:'user-1',user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}}):reply(o.method?[]:[row])})).reason,'content_changed');
+  let sent=0;
+  assert.equal((await backfill({origin:'https://example.test'},0,{generator:async()=>{sent++;},
+    fetcher:async u=>String(u).includes('/auth/')?reply({id:'user-1',user_metadata:{}}):reply([row])})).reason,'ai_consent_required');
+  assert.equal(sent,0);
 });
 test('maintenance endpoint requires the server token and bounded pagination',async()=>{
   const old=process.env.PINMAP_EXTRACTOR_TOKEN;process.env.PINMAP_EXTRACTOR_TOKEN='server-token-long-enough-for-test';

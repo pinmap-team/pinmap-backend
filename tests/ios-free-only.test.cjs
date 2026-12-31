@@ -43,7 +43,7 @@ test('the save API stops an iOS save at the cap before reserving or analyzing, a
  let extracted=0;t.mock.method(globalThis,'fetch',async target=>{
   const url=new URL(target);
   if(url.host==='extractor.test'){extracted++;return new Response('{}',{status:500});}
-  if(url.pathname==='/auth/v1/user')return new Response(JSON.stringify({id:uid,is_anonymous:false}));
+  if(url.pathname==='/auth/v1/user')return new Response(JSON.stringify({id:uid,is_anonymous:false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'google-gemini',at:'2026-12-31T00:00:00Z'}}}));
   return new Response(url.searchParams.get('offset')==='99'?'[{"id":1}]':'[]');
  });
  const call=async agent=>{const res={setHeader(){},status(code){this.code=code;return this;},json(body){this.body=body;return this;}};

@@ -1,6 +1,7 @@
 const { projectUrl, publicKey } = require('./auth/config');
 const { getKey } = require('../config/keys.cjs');
 const { extractionRequest, extractorConfig, forwardExtraction } = require('./place-extract');
+const { granted } = require('../lib/ai-consent');
 
 function supabaseConfig(env = process.env) {
   const origin = projectUrl(env.SUPABASE_URL);
@@ -26,7 +27,7 @@ async function authenticatedUser(config, token, fetcher = fetch) {
     }
     // Only explicitly permanent Supabase accounts may request extraction.
     if (user.is_anonymous !== false) return { status: 403 };
-    return { status: 200, userId: user.id };
+    return { status: 200, userId: user.id, aiConsent: granted(user.user_metadata) };
   } catch {
     return { status: 503 };
   }
@@ -49,6 +50,7 @@ module.exports = async function contentExtract(req, res) {
   if (!token) return res.status(401).json({ error: 'authentication_required' });
   const auth = await authenticatedUser(config, token);
   if (auth.status !== 200) return res.status(auth.status).json({ error: auth.status === 503 ? 'auth_unavailable' : 'authentication_required' });
+  if (!auth.aiConsent) return res.status(403).json({ error: 'ai_consent_required' });
   const Billing=require('../lib/billing');
   let reservation;
   try{reservation=await Billing.reserve(auth.userId,req);}catch(error){return res.status(error.status||503).json({error:error.status?error.message:'billing_unavailable'});}

@@ -50,6 +50,20 @@ class EventYearTests(unittest.TestCase):
                                     ai_only=True, posted=POSTED)[0][0]
         self.assertFalse(supported_event(event))
 
+    def test_quote_copied_without_line_breaks_or_emoji_is_still_grounded(self):
+        from event_extraction import normalize_ai_events, supported_event
+        caption = ('Glampalm POP-UP STORE\nBackstage In Seongsu\n\n📆12.05(SAT) ~ 12.13(SUN)\n'
+                   '📍서울 성동구 성수이로72 [글램팜 팝업]')
+        event = {'title': 'Glampalm POP-UP STORE Backstage In Seongsu', 'source': 'caption', 'evidence_file': '',
+                 'evidence': 'Glampalm POP-UP STORE Backstage In Seongsu 12.05(SAT) ~ 12.13(SUN)',
+                 'date_text': '12.05(SAT) ~ 12.13(SUN)', 'event_type': 'pop_up'}
+        found, _ = normalize_ai_events({'events': [event]}, caption, [], [], [], ai_only=True,
+                                       posted=date(2026, 11, 30))
+        self.assertEqual([(e['title'], e['start_date'], e['end_date'], supported_event(e)) for e in found],
+                         [(event['title'], '2026-12-05', '2026-12-13', True)])
+        invented = {**event, 'evidence': '다른 전시 12.05(SAT)'}
+        self.assertEqual(normalize_ai_events({'events': [invented]}, caption, [], [], [], ai_only=True)[0], [])
+
 
 if __name__ == '__main__':
     unittest.main()

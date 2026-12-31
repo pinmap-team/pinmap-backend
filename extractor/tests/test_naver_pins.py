@@ -49,6 +49,12 @@ class NaverPinTests(unittest.TestCase):
         self.assertEqual(places[1]['coordinates'], near)
         self.assertNotIn('coordinates', places[2])
 
+    def test_missing_estimate_needs_the_district_in_the_post(self):
+        answers = {'석촌호수': [item('석촌호수', '서울 송파구 잠실동 47', 37.509, 127.098)]}
+        for context, count in (('잠실 불꽃놀이 명당', 1), ('부산 여행', 0), ('석촌호수', 0)):
+            place = {'name': '석촌호수'}
+            self.assertEqual(verify_korean_pins([place], KEYS, self.search(answers), context), count)
+
     def test_no_keys_or_foreign_places_make_no_request(self):
         opener = self.search({})
         place = {'name': 'Times Square', 'address': 'New York', 'coordinates': {'lat': 40.758, 'lng': -73.985}}

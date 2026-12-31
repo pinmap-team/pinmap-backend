@@ -105,6 +105,11 @@ def classify(text, settings):
         # A recipe, shopping post or advice can have no place/event. Uncertainty
         # about that separate question must not discard a clear category.
         if not category:
+            # Category ids and numbers only; no post text.
+            answer = result.get('category')
+            answer = answer if isinstance(answer, dict) else {}
+            print(json.dumps({'stage': 'low_confidence', 'confidence': str(answer.get('confidence'))[:8],
+                              'choice': answer.get('choice') if answer.get('choice') in CATEGORIES else None}), flush=True)
             return {'source': 'rules', 'status': 'low_confidence'}
         provider = settings.get('MULTIUSER_AI_PROVIDER', 'gemini')
         return {'source': provider + '_decisions',

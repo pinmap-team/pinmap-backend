@@ -122,6 +122,11 @@ def dates_near_post(text, posted):
 UNSUPPORTED = ('행사 날짜의 원문 근거', '행사 이름의 원문 근거', '이미지의 행사 근거 문구', '종료일이 시작일보다 빨라')
 
 
+def _letters(text):
+    """Models copy a quote without its line breaks, emoji or bullets."""
+    return re.sub(r'[\W_]+', '', text or '').casefold()
+
+
 def supported_event(event):
     return bool(event.get('start_date')) and not any(note.startswith(UNSUPPORTED) for note in event.get('notes', []))
 
@@ -341,7 +346,7 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
                 (source in ('image', 'video_frame', 'ocr') and filename not in image_files) or
                 (source == 'audio' and filename not in audio_files)):
             continue
-        if source == 'caption' and quote not in caption:
+        if not _letters(quote) or source == 'caption' and _letters(quote) not in _letters(caption):
             continue
         source_text = (caption if source == 'caption' else
                        ' '.join(line for row in rows if row.get('source_file') == filename
@@ -351,14 +356,15 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
         if ai_only and source in ('image', 'video_frame'):
             # In this mode the model's exact visual quotation replaces OCR.
             source_text = quote
-        if source in ('audio', 'ocr') and quote not in source_text:
+        letters = _letters(source_text)
+        if source in ('audio', 'ocr') and _letters(quote) not in letters:
             continue
         raw_date = item.get('date_text')
         raw_date = raw_date.strip()[:180] if isinstance(raw_date, str) else None
-        grounded_date = bool(raw_date and raw_date in source_text)
-        if grounded_date and quote in source_text:
-            start, end = source_text.find(quote), source_text.find(raw_date)
-            between = source_text[min(start, end):max(start, end)]
+        grounded_date = bool(raw_date and _letters(raw_date) and _letters(raw_date) in letters)
+        if grounded_date and _letters(quote) in letters:
+            start, end = letters.find(_letters(quote)), letters.find(_letters(raw_date))
+            between = letters[min(start, end):max(start, end)]
             if several and (abs(start - end) > 500 or len(EVENT_CUE.findall(between)) > 1):
                 grounded_date = False
         dates = explicit_dates(raw_date) if grounded_date else []
@@ -376,14 +382,14 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
             notes.append('종료일이 시작일보다 빨라 날짜 범위를 확인해 주세요.')
         if len(dates) == 1:
             notes.append('종료일이 명시되지 않았습니다.')
-        if title not in source_text:
+        if not _letters(title) or _letters(title) not in letters:
             if source in ('caption', 'audio', 'ocr'):
                 if not EVENT_CUE.search(quote):
                     continue
                 title = quote[:120]
             else:
                 notes.append('행사 이름의 원문 근거를 확인해 주세요.')
-        if source in ('image', 'video_frame') and quote not in source_text:
+        if source in ('image', 'video_frame') and _letters(quote) not in letters:
             notes.append('이미지의 행사 근거 문구를 문자 인식으로 교차 확인하지 못했습니다.')
         venue_name = str(item['venue_name']).strip()[:120] if item.get('venue_name') else None
         address = str(item['address']).strip()[:300] if item.get('address') else None

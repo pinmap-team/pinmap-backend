@@ -390,7 +390,7 @@ def same_building(left, right):
                 compatible_place_addresses(left, right))
 
 
-def verify_korean_pins(places, settings, opener=None):
+def verify_korean_pins(places, settings, opener=None, context=''):
     """Replace model-estimated Korean coordinates with Naver's when the venue is certain."""
     client_id, secret = (settings.get(name, '').strip() for name in ('NAVER_CLIENT_ID', 'NAVER_CLIENT_SECRET'))
     if not client_id or not secret:
@@ -416,6 +416,15 @@ def verify_korean_pins(places, settings, opener=None):
                 for item in search(query):
                     if item.get('coordinates') and same_building(address, item['address']):
                         return item
+        elif name and context and not estimate and not place.get('coordinate_conflict'):
+            # Without an estimate, the post itself must name the district.
+            exact = [item for item in search(name) if item.get('coordinates') and
+                     normalized_place_name(item['name']) == normalized_place_name(name)]
+            text = context.replace(name, ' ')
+            districts = re.findall(r'([가-힣]{2,6})(?:구|군|동|읍|면)(?=\s|\d|$)', exact[0]['address']) if len(exact) == 1 else []
+            if any(word in text for word in districts) and (
+                    not address or compatible_place_addresses(address, exact[0]['address'])):
+                return exact[0]
         elif name and valid_korean_point(estimate):
             exact = [item for item in search(name) if item.get('coordinates') and
                      normalized_place_name(item['name']) == normalized_place_name(name) and
@@ -1589,7 +1598,8 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
         unverified = [place for place in places if not detailed_korean_address(place.get('address'))]
         if counts['ai_geocode_calls'] and unverified:
             with measure_stage(context, 'map_verify'):
-                counts['naver_pins'] += verify_korean_pins(unverified, settings)
+                counts['naver_pins'] += verify_korean_pins(
+                    unverified, settings, context='\n'.join([caption] + [part for pair in summaries for part in pair]))
         public_candidates = [place for place in places
                              if not valid_world_point(place.get('coordinates'))
                              and place.get('name') and place.get('address')][:8]

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from event_extraction import (normalize_ai_events, ai_extract_events, dedupe_events, event_signals,
+from event_extraction import (post_date, supported_event, normalize_ai_events, ai_extract_events, dedupe_events, event_signals,
                               extract_text_events)
 from ai_request_cache import cached_ai_response, track_ai_cache
 from ai_input import compact_analysis_input, compact_text
@@ -1431,10 +1431,11 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                 notes.append('AI 구간 %d 분석 실패: %s' % (index + 1, error or '응답 없음'))
                 continue
             new_places, _ = normalize_ai_places(bundle, chunk, transcripts, ai_only=True)
-            new_events, _ = normalize_ai_events(bundle, caption, [], transcripts, chunk, ai_only=True)
+            new_events, _ = normalize_ai_events(bundle, caption, [], transcripts, chunk, ai_only=True,
+                                                posted=post_date(post.get('source_url')))
             places.extend(new_places)
             events.extend({**event, 'needs_review': False, 'notes': []}
-                          for event in new_events if event.get('start_date') and not event.get('notes'))
+                          for event in new_events if supported_event(event))
             summaries.append((bundle['title'], bundle['summary']))
         # The AI-only route normally skips OCR. Read a bounded visual sample only
         # when the caption or model description indicates a shopping post. A menu

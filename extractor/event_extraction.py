@@ -1,7 +1,7 @@
 """Evidence-first event schedules, independent of place geocoding."""
 
 import base64
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -49,6 +49,81 @@ def explicit_dates(text):
             continue
         values.append(value)
     return values[:2]
+
+
+RANGE_MARK = re.compile(r'^\s*(?:\([^)]{1,9}\)\s*)?(?:부터|[~\-–—〜∼])\s*')
+DAY_ONLY = re.compile(r'(0?[1-9]|[12]\d|3[01])(?!\d|\s*[:시.\-/월년]\s*\d)')
+CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+
+def post_date(source_url):
+    """Instagram encodes the publish time in the post code, so no extra request is needed."""
+    match = re.search(r'instagram\.com/(?:[^/]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]{10,11})(?:[/?#]|$)', source_url or '')
+    if not match:
+        return None
+    number = 0
+    for character in match[1]:
+        number = number * 64 + CODE_ALPHABET.index(character)
+    try:
+        published = datetime.fromtimestamp(((number >> 23) + 1314220021721) / 1000, timezone(timedelta(hours=9))).date()
+    except (OverflowError, OSError, ValueError):
+        return None
+    return published if date(2011, 1, 1) <= published <= date.today() + timedelta(days=2) else None
+
+
+def _read_date(text, position, near, following):
+    """Return a date starting at position, filling a missing year from a known nearby date."""
+    match = FULL_DATE.match(text, position)
+    if match:
+        year = int(match[1])
+        try:
+            return date(year if year > 99 else 2000 + year, int(match[2]), int(match[3])), match.end()
+        except ValueError:
+            return None, match.end()
+    match = SHORT_DATE.match(text, position)
+    if not match:
+        return None, position
+    options = []
+    for year in (near.year - 1, near.year, near.year + 1):
+        try:
+            options.append(date(year, int(match[1]), int(match[2])))
+        except ValueError:
+            continue
+    if following:
+        options = [value for value in options if value >= near]
+    return (min(options, key=lambda value: abs(value - near)) if options else None), match.end()
+
+
+def dates_near_post(text, posted):
+    """Read "12/4(금)~13(일)" or "12.18~2027.1.10" using the post date for a missing year."""
+    text = text or ''
+    first = min((match for match in (FULL_DATE.search(text), SHORT_DATE.search(text)) if match),
+                key=lambda match: match.start(), default=None)
+    if not posted or not first or re.search(r'[~\-–—〜∼]\s*$', text[:first.start()]):
+        return []  # "~12.14" names only the end of an event.
+    start, position = _read_date(text, first.start(), posted, False)
+    if not start or abs(start - posted) > timedelta(days=183) and not FULL_DATE.match(text, first.start()):
+        return []
+    mark = RANGE_MARK.match(text[position:])
+    if not mark:
+        return [] if re.match(r'\s*(?:\([^)]{1,9}\)\s*)?까지', text[position:]) else [start.isoformat()]
+    position += mark.end()
+    end, _ = _read_date(text, position, start, True)
+    if not end and (day := DAY_ONLY.match(text, position)):
+        try:
+            end = start.replace(day=int(day[1]))
+        except ValueError:
+            end = None
+    return [start.isoformat()] + ([end.isoformat()] if end and end >= start else [])
+
+
+# These mean the event itself is not supported by the post. Other notes only
+# describe a field that was already left empty.
+UNSUPPORTED = ('행사 날짜의 원문 근거', '행사 이름의 원문 근거', '이미지의 행사 근거 문구', '종료일이 시작일보다 빨라')
+
+
+def supported_event(event):
+    return bool(event.get('start_date')) and not any(note.startswith(UNSUPPORTED) for note in event.get('notes', []))
 
 
 def _date_line(lines):
@@ -248,10 +323,12 @@ def ai_extract_events(caption, rows, transcripts, images, settings, requester):
         return [], '행사 일정 AI 분석 실패: ' + str(exc)[:160]
 
 
-def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=False):
+def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=False, posted=None):
     image_files = {row.get('source_file') for row in rows} | {img['source_file'] for img in images}
     audio_files = {part.get('source_file') for part in transcripts}
     found = []
+    # Only a list of events can lend one event's date to another.
+    several = len({str(item.get('title')).strip() for item in parsed.get('events', []) if isinstance(item, dict)}) > 1
     for item in parsed.get('events', [])[:40]:
         if not isinstance(item, dict) or any(not isinstance(item.get(field), str)
                                              for field in ('title', 'evidence', 'evidence_file', 'source')):
@@ -282,9 +359,12 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
         if grounded_date and quote in source_text:
             start, end = source_text.find(quote), source_text.find(raw_date)
             between = source_text[min(start, end):max(start, end)]
-            if abs(start - end) > 500 or len(EVENT_CUE.findall(between)) > 1:
+            if several and (abs(start - end) > 500 or len(EVENT_CUE.findall(between)) > 1):
                 grounded_date = False
         dates = explicit_dates(raw_date) if grounded_date else []
+        if grounded_date and len(dates) < 2:
+            # An unreadable or reversed range keeps the explicit dates above.
+            dates = dates_near_post(raw_date, posted) or dates
         notes = []
         if not grounded_date:
             raw_date = None

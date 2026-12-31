@@ -129,7 +129,7 @@ def analyze_content(caption, rows, images, transcripts, places, events, need_pla
                 else:
                     mime,data=part['image_url'].split(';base64,',1)
                     parts.append({'inline_data':{'mime_type':mime.removeprefix('data:'),'data':data}})
-            config={'responseMimeType':'application/json','responseJsonSchema':schema,'maxOutputTokens':6000 if need_places or need_events else 800}
+            config={'responseMimeType':'application/json','responseJsonSchema':schema,'maxOutputTokens':16000 if need_places or need_events else 800}
             if model in ('gemini-2.5-flash','gemini-2.5-flash-lite'):config['thinkingConfig']={'thinkingBudget':0}
             request=urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',
                 data=json.dumps({'contents':[{'role':'user','parts':parts}],'generationConfig':config}).encode(),

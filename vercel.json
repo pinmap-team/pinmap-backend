@@ -24,6 +24,9 @@
     },
     "api/photo-backfill.js": {
       "maxDuration": 240
+    },
+    "api/account-delete.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
@@ -42,6 +45,14 @@
     {
       "source": "/api/gallery-backfill",
       "destination": "/api/photo-backfill?gallery=1"
+    },
+    {
+      "source": "/api/apple-token",
+      "destination": "/api/account-delete?apple=token"
+    },
+    {
+      "source": "/api/apple-notifications",
+      "destination": "/api/account-delete?apple=notification"
     }
   ]
 }

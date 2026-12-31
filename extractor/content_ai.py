@@ -80,7 +80,7 @@ def analyze_content(caption, rows, images, transcripts, places, events, need_pla
         return None, None
     if provider not in ('gemini', 'openai'):
         return None, '통합 AI 제공자 설정을 확인해 주세요.'
-    model = settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
+    model = settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
     if provider == 'gemini' and not re.fullmatch(r'gemini-[A-Za-z0-9.-]+', model):
         return None, '통합 AI 모델 설정을 확인해 주세요.'
     schema = AI_COORDINATES_SCHEMA if ai_coordinates else SCHEMA
@@ -129,7 +129,7 @@ def analyze_content(caption, rows, images, transcripts, places, events, need_pla
                 else:
                     mime,data=part['image_url'].split(';base64,',1)
                     parts.append({'inline_data':{'mime_type':mime.removeprefix('data:'),'data':data}})
-            config={'responseMimeType':'application/json','responseJsonSchema':schema,'maxOutputTokens':6000 if need_places or need_events else 800}
+            config={'responseMimeType':'application/json','responseJsonSchema':schema,'maxOutputTokens':16000 if need_places or need_events else 800}
             if model in ('gemini-2.5-flash','gemini-2.5-flash-lite'):config['thinkingConfig']={'thinkingBudget':0}
             request=urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',
                 data=json.dumps({'contents':[{'role':'user','parts':parts}],'generationConfig':config}).encode(),

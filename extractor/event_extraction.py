@@ -1,10 +1,11 @@
 """Evidence-first event schedules, independent of place geocoding."""
 
 import base64
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
+import sys
 import urllib.request
 
 from ai_input import compact_analysis_input
@@ -16,6 +17,7 @@ POP_UP = re.compile(r'팝[ -]?업|pop[ -]?up', re.I)
 FULL_DATE = re.compile(r'(?<!\d)(20\d{2}|\d{2})\s*(?:[.\-/]|년)\s*(0?[1-9]|1[0-2])\s*(?:[.\-/]|월)\s*(0?[1-9]|[12]\d|3[01])\s*일?(?!\d)')
 SHORT_DATE = re.compile(r'(?<!\d)(0?[1-9]|1[0-2])\s*(?:[.\-/]|월)\s*(0?[1-9]|[12]\d|3[01])\s*일?(?!\d)')
 NUMBERED_ITEM = re.compile(r'^\s*(?:[0-9]{1,2}[.)]|[0-9]{1,2}\ufe0f?\u20e3|🔟|[①-⑳])\s*')
+QUOTED_NAME = re.compile(r"(?:(?<=[‘“『《])|(?<=\s['\"]))\S[^’”』》'\"\n]{3,79}(?=[’”』》'\"])")
 TIME = re.compile(r'(?<!\d)(?:[01]?\d|2[0-3]):[0-5]\d|(?:오전|오후)\s*\d{1,2}시(?:\s*\d{1,2}분)?', re.I)
 VENUE = re.compile(r'^\s*(?:📍\s*|장소\s*[:：]|위치\s*[:：]|venue\s*[:：]|location\s*[:：])\s*(.+)$', re.I)
 ADDRESS = re.compile(r'(?:서울(?:특별시)?|부산(?:광역시)?|대구(?:광역시)?|인천(?:광역시)?|광주(?:광역시)?|대전(?:광역시)?|울산(?:광역시)?|세종(?:특별자치시)?|경기(?:도)?|강원(?:도|특별자치도)?|충청[남북]도|전라[남북]도|경상[남북]도|제주(?:도|특별자치도)?)\s+[^\n]{1,80}?(?:로|길)\s*\d+(?:-\d+)?')
@@ -49,6 +51,86 @@ def explicit_dates(text):
             continue
         values.append(value)
     return values[:2]
+
+
+RANGE_MARK = re.compile(r'^\s*(?:\([^)]{1,9}\)\s*)?(?:부터|[~\-–—〜∼])\s*')
+DAY_ONLY = re.compile(r'(0?[1-9]|[12]\d|3[01])(?!\d|\s*[:시.\-/월년]\s*\d)')
+CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+
+
+def post_date(source_url):
+    """Instagram encodes the publish time in the post code, so no extra request is needed."""
+    match = re.search(r'instagram\.com/(?:[^/]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]{10,11})(?:[/?#]|$)', source_url or '')
+    if not match:
+        return None
+    number = 0
+    for character in match[1]:
+        number = number * 64 + CODE_ALPHABET.index(character)
+    try:
+        published = datetime.fromtimestamp(((number >> 23) + 1314220021721) / 1000, timezone(timedelta(hours=9))).date()
+    except (OverflowError, OSError, ValueError):
+        return None
+    return published if date(2011, 1, 1) <= published <= date.today() + timedelta(days=2) else None
+
+
+def _read_date(text, position, near, following):
+    """Return a date starting at position, filling a missing year from a known nearby date."""
+    match = FULL_DATE.match(text, position)
+    if match:
+        year = int(match[1])
+        try:
+            return date(year if year > 99 else 2000 + year, int(match[2]), int(match[3])), match.end()
+        except ValueError:
+            return None, match.end()
+    match = SHORT_DATE.match(text, position)
+    if not match:
+        return None, position
+    options = []
+    for year in (near.year - 1, near.year, near.year + 1):
+        try:
+            options.append(date(year, int(match[1]), int(match[2])))
+        except ValueError:
+            continue
+    if following:
+        options = [value for value in options if value >= near]
+    return (min(options, key=lambda value: abs(value - near)) if options else None), match.end()
+
+
+def dates_near_post(text, posted):
+    """Read "12/4(금)~13(일)" or "12.18~2027.1.10" using the post date for a missing year."""
+    text = text or ''
+    first = min((match for match in (FULL_DATE.search(text), SHORT_DATE.search(text)) if match),
+                key=lambda match: match.start(), default=None)
+    if not posted or not first or re.search(r'[~\-–—〜∼]\s*$', text[:first.start()]):
+        return []  # "~12.14" names only the end of an event.
+    start, position = _read_date(text, first.start(), posted, False)
+    if not start or abs(start - posted) > timedelta(days=183) and not FULL_DATE.match(text, first.start()):
+        return []
+    mark = RANGE_MARK.match(text[position:])
+    if not mark:
+        return [] if re.match(r'\s*(?:\([^)]{1,9}\)\s*)?까지', text[position:]) else [start.isoformat()]
+    position += mark.end()
+    end, _ = _read_date(text, position, start, True)
+    if not end and (day := DAY_ONLY.match(text, position)):
+        try:
+            end = start.replace(day=int(day[1]))
+        except ValueError:
+            end = None
+    return [start.isoformat()] + ([end.isoformat()] if end and end >= start else [])
+
+
+# These mean the event itself is not supported by the post. Other notes only
+# describe a field that was already left empty.
+UNSUPPORTED = ('행사 날짜의 원문 근거', '행사 이름의 원문 근거', '이미지의 행사 근거 문구', '종료일이 시작일보다 빨라')
+
+
+def _letters(text):
+    """Models copy a quote without its line breaks, emoji or bullets."""
+    return re.sub(r'[\W_]+', '', text or '').casefold()
+
+
+def supported_event(event):
+    return bool(event.get('start_date')) and not any(note.startswith(UNSUPPORTED) for note in event.get('notes', []))
 
 
 def _date_line(lines):
@@ -134,6 +216,14 @@ def extract_text_events(caption, rows=(), transcripts=()):
     return dedupe_events(events)
 
 
+def same_event(left, right):
+    """The same dates and venue, with one title written inside the other."""
+    names = sorted((_letters(item.get('title')) for item in (left, right)), key=len)
+    venues = sorted((_letters(item.get('venue_name')) for item in (left, right)), key=len)
+    return (bool(left.get('start_date') and left.get('end_date')) and len(names[0]) >= 6 and names[0] in names[1] and
+            venues[0] in venues[1] and all(left.get(field) == right.get(field) for field in ('start_date', 'end_date')))
+
+
 def dedupe_events(events):
     result = []
     for event in events:
@@ -141,7 +231,13 @@ def dedupe_events(events):
         date = event.get('start_date') or event.get('date_text')
         old = next((item for item in result if re.sub(r'\W+', '', (item.get('title') or '').casefold()) == key
                     and (item.get('start_date') or item.get('date_text')) == date), None)
-        if not old:
+        if not old and (twin := next((item for item in result if same_event(item, event)), None)):
+            # One post can announce an event in a sentence and again by its bare name.
+            short, long = sorted((twin, event), key=lambda item: len(_letters(item.get('title'))))
+            merged = {**short, **{field: short.get(field) or long.get(field)
+                                  for field in ('time_text', 'venue_name', 'address')}}
+            result[result.index(twin)] = merged
+        elif not old:
             result.append(event)
         elif sum(bool(event.get(field)) for field in ('start_date', 'end_date', 'time_text', 'venue_name', 'address')) > sum(
                 bool(old.get(field)) for field in ('start_date', 'end_date', 'time_text', 'venue_name', 'address')):
@@ -157,7 +253,7 @@ def ai_extract_events(caption, rows, transcripts, images, settings, requester):
     key = settings.get('GEMINI_API_KEY', '').strip() if provider == 'gemini' else settings.get('OPENAI_API_KEY', '').strip()
     if not key:
         return [], '행사 일정 AI 분석 키가 없어 문자 인식 결과만 사용했습니다.'
-    model = settings.get('MULTIUSER_MODEL', 'gemini-2.5-flash') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
+    model = settings.get('MULTIUSER_MODEL', 'gemini-3.5-flash-lite') if provider == 'gemini' else settings.get('PINMAP_PLACE_AI_MODEL', 'gpt-4.1-mini')
     if provider == 'gemini' and not re.fullmatch(r'gemini-[A-Za-z0-9.-]+', model):
         return [], '행사 일정 AI 모델 설정이 올바르지 않습니다.'
     evidence = compact_analysis_input(caption, rows, transcripts, [], [], False, True)
@@ -248,10 +344,19 @@ def ai_extract_events(caption, rows, transcripts, images, settings, requester):
         return [], '행사 일정 AI 분석 실패: ' + str(exc)[:160]
 
 
-def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=False):
+def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=False, posted=None):
     image_files = {row.get('source_file') for row in rows} | {img['source_file'] for img in images}
     audio_files = {part.get('source_file') for part in transcripts}
     found = []
+    # Only a list of events can lend one event's date to another.
+    several = len({str(item.get('title')).strip() for item in parsed.get('events', []) if isinstance(item, dict)}) > 1
+    caption_letters = _letters(caption)
+    caption_lines = [line.strip() for line in caption.splitlines() if line.strip()]
+
+    def reject(reason):
+        # Fixed reasons only; no post text.
+        print(json.dumps({'stage': 'event_rejected', 'reason': reason}), file=sys.stderr, flush=True)
+
     for item in parsed.get('events', [])[:40]:
         if not isinstance(item, dict) or any(not isinstance(item.get(field), str)
                                              for field in ('title', 'evidence', 'evidence_file', 'source')):
@@ -259,12 +364,24 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
         title, quote = item['title'].strip()[:120], item['evidence'].strip()[:300]
         filename = item['evidence_file'].strip()
         source = item.get('source')
+        if _letters(quote) and _letters(quote) in caption_letters and (
+                source == 'caption' or source in ('image', 'video_frame', 'ocr') and filename not in image_files):
+            source, filename = 'caption', ''  # The quotation itself proves where it came from.
+        elif source == 'caption':
+            # A name and a date copied from separate caption lines form one quotation.
+            words = [_letters(word) for word in quote.split()]
+            line = (next((line for line in caption_lines if _letters(title) and _letters(title) in _letters(line)), None)
+                    or next((line for line in caption_lines if EVENT_CUE.search(line)), None))
+            if line and any(words) and all(word in caption_letters for word in words):
+                quote, filename = line[:300], ''
         if (source not in ('caption', 'image', 'video_frame', 'ocr', 'audio') or
                 not title or not quote or (source == 'caption' and filename) or
                 (source in ('image', 'video_frame', 'ocr') and filename not in image_files) or
                 (source == 'audio' and filename not in audio_files)):
+            reject('source_file')
             continue
-        if source == 'caption' and quote not in caption:
+        if not _letters(quote) or source == 'caption' and _letters(quote) not in caption_letters:
+            reject('quote_not_in_caption')
             continue
         source_text = (caption if source == 'caption' else
                        ' '.join(line for row in rows if row.get('source_file') == filename
@@ -273,18 +390,30 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
                                 if part.get('source_file') == filename))
         if ai_only and source in ('image', 'video_frame'):
             # In this mode the model's exact visual quotation replaces OCR.
-            source_text = quote
-        if source in ('audio', 'ocr') and quote not in source_text:
+            # The caption may still confirm a title or date the quotation left out.
+            source_text = quote + '\n' + caption
+        letters = _letters(source_text)
+        if source in ('audio', 'ocr') and _letters(quote) not in letters:
             continue
         raw_date = item.get('date_text')
         raw_date = raw_date.strip()[:180] if isinstance(raw_date, str) else None
-        grounded_date = bool(raw_date and raw_date in source_text)
-        if grounded_date and quote in source_text:
-            start, end = source_text.find(quote), source_text.find(raw_date)
-            between = source_text[min(start, end):max(start, end)]
-            if abs(start - end) > 500 or len(EVENT_CUE.findall(between)) > 1:
+        grounded_date = bool(raw_date and _letters(raw_date) and _letters(raw_date) in letters)
+        if grounded_date and _letters(quote) in letters:
+            start, end = letters.find(_letters(quote)), letters.find(_letters(raw_date))
+            between = letters[min(start, end):max(start, end)]
+            if several and (abs(start - end) > 500 or len(EVENT_CUE.findall(between)) > 1):
                 grounded_date = False
         dates = explicit_dates(raw_date) if grounded_date else []
+        if grounded_date and len(dates) < 2:
+            # An unreadable or reversed range keeps the explicit dates above.
+            dates = dates_near_post(raw_date, posted) or dates
+        if not dates and not several:
+            # A lone event takes the only date line of the caption when the model gave
+            # no date text, or one in a form that cannot be read such as "DEC 5-13".
+            lines = [(line.strip(), dates_near_post(line, posted) or explicit_dates(line)) for line in caption.splitlines()]
+            lines = [(line, value) for line, value in lines if value]
+            if len(lines) == 1:
+                raw_date, dates, grounded_date = lines[0][0][:180], lines[0][1], True
         notes = []
         if not grounded_date:
             raw_date = None
@@ -296,14 +425,22 @@ def normalize_ai_events(parsed, caption, rows, transcripts, images, ai_only=Fals
             notes.append('종료일이 시작일보다 빨라 날짜 범위를 확인해 주세요.')
         if len(dates) == 1:
             notes.append('종료일이 명시되지 않았습니다.')
-        if title not in source_text:
+        if not _letters(title) or _letters(title) not in letters:
             if source in ('caption', 'audio', 'ocr'):
-                if not EVENT_CUE.search(quote):
+                # A model may translate or shorten the name. A lone event then takes the
+                # caption line that announces it, so the title is still the post's own words.
+                line = quote if EVENT_CUE.search(quote) else None
+                if not line and source == 'caption' and not several:
+                    line = next((line for line in caption_lines if EVENT_CUE.search(line)), None)
+                if not line:
+                    reject('title_not_in_source')
                     continue
-                title = quote[:120]
+                title = line[:120]
             else:
                 notes.append('행사 이름의 원문 근거를 확인해 주세요.')
-        if source in ('image', 'video_frame') and quote not in source_text:
+        if len(title) > 40 and (named := QUOTED_NAME.findall(title)):
+            title = max(named, key=len).strip()  # An announcement sentence quotes the event's name.
+        if source in ('image', 'video_frame') and _letters(quote) not in letters:
             notes.append('이미지의 행사 근거 문구를 문자 인식으로 교차 확인하지 못했습니다.')
         venue_name = str(item['venue_name']).strip()[:120] if item.get('venue_name') else None
         address = str(item['address']).strip()[:300] if item.get('address') else None

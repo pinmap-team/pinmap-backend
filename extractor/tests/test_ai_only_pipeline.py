@@ -273,8 +273,9 @@ class AiOnlyPipelineTests(unittest.TestCase):
                  patch('place_server.ocr_images') as ocr:
                 result = extract_one({'post_id': 'ig_Test123',
                                       'source_url': 'https://www.instagram.com/p/Test123/',
-                                      'caption': ''}, content_types=('event',))
+                                      'caption': '입장료 가격 5,000원'}, content_types=('event',))
             ocr.assert_not_called()
+            self.assertEqual(result['products'], [])
             self.assertEqual(len(result['events']), 1)
             self.assertEqual(result['events'][0]['start_date'], '2026-12-01')
             self.assertFalse(result['events'][0]['needs_review'])

@@ -31,23 +31,21 @@ class PublishedLocationTests(unittest.TestCase):
         self.assertIsNone(_location_from_source(conflict, '물의집', '경기 양평',
                                                 ADDRESS, compatible_place_addresses))
 
-    def test_openai_and_gemini_source_discovery_keep_provider_branches(self):
+    def test_only_openai_searches_for_source_pages(self):
         sent = []
         def reply(request):
             sent.append((request.full_url, json.loads(request.data)))
-            if 'openai.com' in request.full_url:
-                return {'status': 'completed', 'output': [{'type': 'web_search_call',
-                    'action': {'sources': [{'url': 'https://polle.com/place/example'}]}}]}
-            return {'candidates': [{'groundingMetadata': {'groundingChunks': [
-                {'web': {'uri': 'https://polle.com/place/example'}}]}}]}
-        for provider, settings in (
-            ('openai', {'OPENAI_API_KEY': 'test-key', 'PINMAP_PLACE_AI_MODEL': 'gpt-4.1-mini'}),
-            ('gemini', {'GEMINI_API_KEY': 'test-key', 'MULTIUSER_MODEL': 'gemini-3.8-flash'})):
-            sources = _search_sources('물의집', '경기 양평',
-                                      {'MULTIUSER_AI_PROVIDER': provider, **settings}, reply)
-            self.assertEqual(sources, ['https://polle.com/place/example'])
+            return {'status': 'completed', 'output': [{'type': 'web_search_call',
+                'action': {'sources': [{'url': 'https://polle.com/place/example'}]}}]}
+        sources = _search_sources('물의집', '경기 양평', {'MULTIUSER_AI_PROVIDER': 'openai',
+            'OPENAI_API_KEY': 'test-key', 'PINMAP_PLACE_AI_MODEL': 'gpt-4.1-mini'}, reply)
+        self.assertEqual(sources, ['https://polle.com/place/example'])
         self.assertEqual(sent[0][1]['tools'][0]['type'], 'web_search')
-        self.assertEqual(sent[1][1]['tools'], [{'googleSearch': {}}])
+        # The Gemini API terms do not allow reading pages found through its search links.
+        sources = _search_sources('물의집', '경기 양평', {'MULTIUSER_AI_PROVIDER': 'gemini',
+            'GEMINI_API_KEY': 'test-key'}, reply)
+        self.assertEqual(sources, [])
+        self.assertEqual(len(sent), 1)
 
     def test_lookup_requires_published_source(self):
         with patch('ai_public_location._search_sources', return_value=['https://polle.com/place/example']), \

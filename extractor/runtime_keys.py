@@ -67,3 +67,11 @@ def settings_with_keys(environ=None):
 
 def get_key(name, environ=None):
     return str(settings_with_keys(environ).get(name, '')).strip()
+
+
+def select_ai_provider(settings):
+    """OpenAI is the default. Users consent to one named recipient, so a missing key must
+    stop the analysis, never send their content to the other provider."""
+    settings['MULTIUSER_AI_PROVIDER'] = (settings.get('MULTIUSER_AI_PROVIDER') or '').strip().lower() or 'openai'
+    settings['MULTIUSER_MODEL'] = (settings.get('MULTIUSER_MODEL') or '').strip() or 'gemini-3.5-flash-lite'
+    return settings

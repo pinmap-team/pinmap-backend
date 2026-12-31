@@ -22,11 +22,14 @@
 
 로그인한 링크 저장 요청은 `Accept: application/x-ndjson`을 보내면 단계별 진행 이벤트를 받습니다. 분석 서버의 `POST /extract-link-stream`은 기존 `/extract-link`와 같은 인증·입력 검사를 사용하고, 완료된 단계마다 `{ "type": "progress", "completed": 1, "total": 8, "stage": "..." }` 한 줄을 즉시 전송합니다. 마지막 줄은 `{ "type": "result", "data": { "results": [...] } }`입니다. 저장 API는 저장 준비와 계정 저장을 포함한 총 10단계로 다시 전송합니다. 중단되거나 실패하면 `type: "error"`를 전송하며, 기존 JSON 요청은 그대로 동작합니다. 단계 비율은 작업 완료 단계를 나타내며 예상 소요 시간은 아닙니다.
 
-### OpenAI 분석 제공자
+### AI 제공자
 
-Cloud Run의 `pinmap-place-extract-test` 서비스에 `OPENAI_API_KEY`를 서버 전용 환경변수로 등록한 뒤 `MULTIUSER_AI_PROVIDER=openai`로 전환한다. `PINMAP_PLACE_AI_MODEL`을 지정하지 않으면 `gpt-4.1-mini`를 사용한다. 장소·일정·콘텐츠 설명, 장소 사진 매칭, 분류와 불확실한 지도 후보 검증은 선택한 제공자의 코드 경로를 사용한다. Gemini 경로는 유지한다. 다시 사용하려면 `MULTIUSER_AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `MULTIUSER_MODEL`만 설정하면 된다. 전환 전에 실제 키로 분석 요청을 확인하고, 오류가 나면 제공자 설정을 이전 값으로 되돌린다. 키를 웹 앱, Vercel 브라우저 환경변수, Git에 넣지 않는다.
+운영 제공자는 OpenAI다(2026-12-31 결정). `MULTIUSER_AI_PROVIDER`를 비워도 OpenAI로 동작하며 `OPENAI_API_KEY`가 필요하다. **키가 없으면 분석이 실패하고 다른 제공자로 넘어가지 않는다.** 사용자가 동의한 곳이 아닌 회사로 콘텐츠가 가는 일을 막기 위해서다. 키를 웹 앱, 브라우저 환경변수, Git에 넣지 않는다.
 
-OpenAI 제공자에서는 영상 음성을 `gpt-transcribe`로 전사하고 화면 글자 인식과 동시에 실행한다. `PINMAP_OPENAI_TRANSCRIBE_MODEL`로 모델을 바꿀 수 있다. 전사 API가 실패하면 이미지에 포함된 로컬 Whisper로 재시도한다. OpenAI 전사 결과에는 구간별 시각이 없으므로 음성 근거의 `time_seconds`와 `end_seconds`는 `null`로 둔다. Gemini 제공자는 기존 로컬 Whisper 전사를 유지한다.
+- OpenAI로 보내는 내용: 게시물 글, 사진, 영상 장면, 캡처, **영상의 음성 파일**(`gpt-transcribe`), 분석한 제목·요약과 장소 이름·주소, 코스 추천의 후보 장소와 입력 조건. 게시물 URL은 보내지 않는다. 음성 전사가 실패하면 이미지 안의 Whisper를 쓴다.
+- 위치를 찾지 못한 장소는 이름과 지역으로 OpenAI 웹 검색을 쓴다.
+- 요청에는 `store: false`를 넣는다. OpenAI 문서 기준으로 API 데이터는 기본적으로 학습에 쓰이지 않고, 오남용 확인 기록은 최대 30일 보관될 수 있다.
+- Gemini로 바꿀 때의 조건과 순서는 [`GEMINI.md`](GEMINI.md)에 있다.
 
 1. 개발자 테스트 API는 인스타그램 게시물·릴스 URL, 테스트 코드, `content_types: ["place", "event"]`를 `POST /api/place-extract`에서 받습니다. 서비스 자체의 일일 분석 횟수 제한은 없습니다. `content_types`를 생략하는 기존 호출은 장소만 분석합니다.
 2. 공식 `POST /api/content-save` 경로는 Supabase 사용자 액세스 토큰을 요구합니다. 사용자를 인증하고 저장 테이블을 확인한 뒤 횟수 제한 없이 Cloud Run에 분석을 요청합니다. 기본적으로 장소와 행사 두 종류를 모두 분석합니다. `POST /api/content-extract`는 일일 횟수 제한이 없는 인증된 추출 전용 경로로 유지됩니다.
@@ -93,7 +96,9 @@ Vercel의 Git 배포는 별도의 Cloud Run 추출기를 다시 배포하지 않
 
 2026-11-26 운영 Cloud Run 단계 로그 표본에서 OCR 중앙값은 24.71초(상위 10% 65.087초), 미디어 수집은 9.28초, 통합 AI는 7.24초였다. 단계별 표본으로, 새 구현의 개선율은 배포 후 같은 유형의 콘텐츠로 다시 측정해야 한다.
 
-`PINMAP_AI_ONLY_ANALYSIS=1`은 OCR과 지도 검색 기반 주소·좌표 조회를 건너뛰고 캡션, 모든 캐러셀 사진, 릴스 표본 프레임을 `PINMAP_AI_CHUNK_SIZE`개씩 AI API에 보낸다. 릴스는 기본 2초 간격으로 최대 36프레임을 전체 길이에 균등하게 추출한다. 표본 간격과 상한은 `PINMAP_AI_VIDEO_FRAME_INTERVAL_SECONDS`·`PINMAP_AI_VIDEO_MAX_FRAMES`로 조절한다. 최대 `PINMAP_AI_CHUNK_WORKERS`개 묶음을 동시에 처리한 뒤 원래 순서대로 합친다. 음성은 선택한 제공자의 기존 전사 경로를 사용한다. 주소 또는 좌표가 누락된 장소는 선택된 AI API에 한 번 더 묶어 요청한다. AI가 좌표를 제시하지 못하거나 좌표 범위가 틀리면 지도 핀을 만들지 않는다. AI 좌표는 `coordinate_source=ai_estimate`로 내부에 기록하고 별도의 ‘확인 필요’ 표시는 추가하지 않는다. 일부 구간이나 이미지 전송이 실패하면 성공으로 처리하지 않는다. 이 경로는 모델 호출 수와 이미지 입력 비용이 늘 수 있고, 주소·좌표의 실제 정확도는 지도 검색으로 검증되지 않는다. 기존 경로는 플래그 `0`으로 유지한다.
+국내 장소의 AI 추정 좌표는 네이버 장소 검색에서 건물번호까지 같은 결과가 있거나, 주소가 없으면 이름이 정확히 같은 곳이 추정 위치 5km 안에 하나만 있을 때 네이버 좌표로 바꾼다(`coordinate_source: naver_local_search`). 확인하지 못하면 추정 좌표(`ai_estimate`)가 남는다. 연도가 없는 행사 날짜는 게시물 주소에 들어 있는 게시일을 기준으로 정한다.
+
+`PINMAP_AI_ONLY_ANALYSIS=1`은 OCR과 기존 지도 검색 단계를 건너뛰고 캡션, 모든 캐러셀 사진, 릴스 표본 프레임을 `PINMAP_AI_CHUNK_SIZE`개씩 AI API에 보낸다. 릴스는 기본 2초 간격으로 최대 36프레임을 전체 길이에 균등하게 추출한다. 표본 간격과 상한은 `PINMAP_AI_VIDEO_FRAME_INTERVAL_SECONDS`·`PINMAP_AI_VIDEO_MAX_FRAMES`로 조절한다. 최대 `PINMAP_AI_CHUNK_WORKERS`개 묶음을 동시에 처리한 뒤 원래 순서대로 합친다. 음성은 선택한 제공자의 기존 전사 경로를 사용한다. 주소 또는 좌표가 누락된 장소는 선택된 AI API에 한 번 더 묶어 요청한다. AI가 좌표를 제시하지 못하거나 좌표 범위가 틀리면 지도 핀을 만들지 않는다. AI 좌표는 `coordinate_source=ai_estimate`로 내부에 기록하고 별도의 ‘확인 필요’ 표시는 추가하지 않는다. 일부 구간이나 이미지 전송이 실패하면 성공으로 처리하지 않는다. 이 경로는 모델 호출 수와 이미지 입력 비용이 늘 수 있고, 주소·좌표의 실제 정확도는 지도 검색으로 검증되지 않는다. 기존 경로는 플래그 `0`으로 유지한다.
 
 기존 경로의 Tesseract OCR도 `PINMAP_OCR_BATCH_SIZE`장씩 한 프로세스에서 읽는다. 묶음별 결과 순서를 유지하고 불완전한 묶음만 개별 이미지로 다시 읽는다. `PINMAP_OCR_WORKERS`는 동시 묶음 수이며 운영 1-vCPU에서는 1을 사용한다. 새 AI 경로의 `ai_media_chunk` 로그와 `analysis_metrics`에서 묶음 수·실패 수·소요 시간을 비교한다.
 
@@ -119,8 +124,9 @@ Google·Naver 장소 검색은 최대 4개 요청을 동시에 실행합니다. 
 
 ## Decisions 분류와 선택적 지도 검증
 
-Cloud Run의 `PINMAP_DECISIONS_ENABLED=1`은 기존 `GEMINI_API_KEY`로
-`gemini-decision-1`을 사용합니다. 장소·행사 추출과 제목·요약 생성은 기존 모델에
+Cloud Run의 `PINMAP_DECISIONS_ENABLED=1`은 선택한 제공자로 분류합니다. OpenAI는
+`PINMAP_PLACE_AI_MODEL`, Gemini는 `gemini-decision-1`을 씁니다. 분류를 받아들이는 최소
+신뢰도는 OpenAI 0.8, Gemini 0.7입니다. 장소·행사 추출과 제목·요약 생성은 기존 모델에
 남겨두고, 캡션·OCR·전사·요약 텍스트의 콘텐츠 유형 및 세부 카테고리를 별도로
 분류합니다. `classification`에는 출처·모델·분류값·신뢰도를 저장합니다.
 `content_kind`는 데이터베이스의 장소/행사 배열 일관성 규칙을 계속 따르므로,
@@ -165,6 +171,8 @@ Cloud Run과 Vercel은 각각 배포하며 플래그를 0으로 바꾸면 Decisi
 
 `database/005_billing.sql`은 checkout intent, 구독, 웹훅 중복 방지, 사용량 예약과 서비스 역할 전용 RPC를 추가합니다. `/api/billing/account`는 인증된 계정의 checkout transaction, 구독 상태·사용량, 고객 포털을 제공합니다. `/api/billing/webhook`은 원본 바이트의 서명과 Paddle API 결제·구독·checkout binding을 검증하며 브라우저 이벤트만으로 권한을 부여하지 않습니다.
 
+iOS 앱에는 유료 이용권을 적용하지 않습니다. 앱이 User-Agent에 붙이는 `PinmapIOS/<버전>` 표시가 있으면 `lib/billing.js`의 `freeOnly()`가 무료로 판정합니다. 분석은 무료 월 50회에서 예약하고, 새 저장은 100개에서 막고, `/api/billing/account`는 무료 상태만 돌려주며 결제·구독 관리 요청은 403으로 거절합니다. DB 변경은 필요 없습니다. 이 표시는 권한을 낮추기만 하므로 위조해도 유료 권한을 얻을 수 없습니다. 반대로 앱을 변조해 표시를 지운 유료 구독자는 자기 이용권을 iOS에서도 쓸 수 있습니다. 저장 한도는 DB 트리거가 아니라 API에서 먼저 세므로 동시에 여러 건을 저장하면 몇 건 넘을 수 있습니다.
+
 `database/006_free_monthly_analysis.sql`은 무료 계정에 서울 날짜 기준 월 50회의 성공한 콘텐츠 분석 한도를 추가합니다. `005_billing.sql` 뒤에 적용해야 하며, 실패한 분석 예약은 반환됩니다. 계정 조회 API는 무료 사용량과 남은 횟수를 반환합니다.
 
 서버 환경: `PADDLE_BILLING_ENABLED=1`, `PADDLE_ENVIRONMENT=sandbox`, `PADDLE_MONTHLY_PRICE_ID`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`. 키는 Vercel 서버 환경에만 저장합니다. 웹훅 destination은 `https://pinmap-backend.vercel.app/api/billing/webhook`이며 transaction.completed, subscription lifecycle, adjustment 이벤트를 구독합니다. 기존 익명 테스트 결제는 사용자 계정에 자동 귀속하지 않습니다.
@@ -208,6 +216,8 @@ Photo-only collection also accepts mixed photo/video carousel metadata and downl
 동일한 저장 게시물에 장소가 여러 곳이면 한 건씩 순서대로 갱신한다. 저장 시각을 함께 갱신하여 오래된 버전의 다른 요청이 앞선 장소 변경을 덮지 못하게 한다.
 
 ### Distinct summary headings
+
+**Off while the provider is OpenAI.** This step only calls Gemini and the app has not shown the heading since 2026-12-28, so nothing is sent and the field stays empty. The rest of this section applies only when the consent provider is `google-gemini`.
 
 Apply `database/010_summary_title.sql` before deployment. `ai_title` identifies the content; `ai_summary_title` highlights a supported detail from `ai_summary`. The save API generates the latter with Gemini and validates that it is not a repeated title, that numbers occur in the description, and that the returned evidence is an exact description excerpt. A heading-generation failure does not prevent saving the content.
 

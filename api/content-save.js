@@ -390,6 +390,28 @@ async function deleteContent(config, userId, sourceUrl, fetcher = fetch) {
   } catch { return { status: 503, error: 'storage_unavailable' }; }
 }
 
+// The database lifts the 100-post cap for paid accounts. The iOS app ignores paid plans, so
+// apply the same cap here. Posts already saved stay readable and can be analyzed again.
+async function freeSaveLimitReached(config, userId, sourceUrl, fetcher = fetch) {
+  const url = new URL('/rest/v1/pinmap_saved_content', config.origin);
+  url.searchParams.set('select', 'id');
+  url.searchParams.set('user_id', `eq.${userId}`);
+  url.searchParams.set('order', 'id');
+  url.searchParams.set('limit', '1');
+  const has = async () => {
+    const response = await fetcher(url, {headers: dataHeaders(config), signal: AbortSignal.timeout(8000)});
+    if (!response.ok) throw Error('storage_unavailable');
+    const rows = await limitedJson(response);
+    if (!Array.isArray(rows)) throw Error('invalid_storage_response');
+    return rows.length > 0;
+  };
+  url.searchParams.set('offset', '99');
+  if (!await has()) return false;
+  url.searchParams.set('offset', '0');
+  url.searchParams.set('source_url', `eq.${sourceUrl}`);
+  return !await has();
+}
+
 async function storageReady(config, userId, fetcher = fetch) {
   try {
     const url = new URL('/rest/v1/pinmap_saved_content', config.origin);
@@ -458,6 +480,8 @@ module.exports = async function contentSave(req, res) {
     return res.status(removed.status).json(removed.status === 200
       ? { deleted: removed.deleted } : { error: removed.error });
   }
+  // POST and PATCH both send content to the AI provider.
+  if (!auth.aiConsent) return res.status(403).json({ error: 'ai_consent_required' });
   if (req.method === 'PATCH') {
     let previous;
     try { previous = await existingContent(storage, auth.userId, payload.url, fetch, true); }
@@ -465,7 +489,7 @@ module.exports = async function contentSave(req, res) {
     if (!previous) return res.status(404).json({error:'saved_content_not_found'});
     if (!extractorConfig()) return res.status(503).json({error:'content_extraction_not_configured'});
     let reservation;
-    try { reservation = await Billing.reserve(auth.userId); }
+    try { reservation = await Billing.reserve(auth.userId,req); }
     catch(error) { return res.status(error.status||503).json({error:error.status?error.message:'billing_unavailable'}); }
     let forwarded;
     try { forwarded = await forwardExtraction(payload, {timeoutMs:245000}); }
@@ -493,8 +517,14 @@ module.exports = async function contentSave(req, res) {
     return res.status(503).json({ error: 'storage_unavailable' });
   }
   if (!extractorConfig()) return res.status(503).json({ error: 'content_extraction_not_configured' });
+  if (Billing.freeOnly(req)) {
+    try {
+      if (await freeSaveLimitReached(storage, auth.userId, payload.url))
+        return res.status(409).json({ error: 'saved_content_limit' });
+    } catch { return res.status(503).json({ error: 'storage_unavailable' }); }
+  }
   let reservation;
-  try { reservation=await Billing.reserve(auth.userId); }
+  try { reservation=await Billing.reserve(auth.userId,req); }
   catch(error){return res.status(error.status||503).json({error:error.status?error.message:'billing_unavailable'});}
   const stream = !payload.image_data_url && req.headers?.accept?.includes('application/x-ndjson');
   const send = event => {
@@ -558,5 +588,6 @@ module.exports.upsertContent = upsertContent;
 module.exports.listContent = listContent;
 module.exports.deleteContent = deleteContent;
 module.exports.storageReady = storageReady;
+module.exports.freeSaveLimitReached = freeSaveLimitReached;
 module.exports.mergePlaceImages = mergePlaceImages;
 module.exports.updatePlaceImages = updatePlaceImages;

@@ -7,7 +7,7 @@ const names = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY'
 const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature';
 const userId = '123e4567-e89b-42d3-a456-426614174000';
 const post = 'https://www.instagram.com/p/Example123/';
-const user = { id: userId, is_anonymous: false };
+const user = { id: userId, is_anonymous: false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'openai',at:'2026-12-31T00:00:00Z'}} };
 
 function configure() {
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
@@ -611,7 +611,7 @@ test('GET revalidates privately after authentication, returns no body for unchan
     cover_data_url:'data:image/jpeg;base64,AAAA',gallery_images:['data:image/jpeg;base64,AAAA']};
   try {
     global.fetch=async url=>{
-      if(String(url).endsWith('/auth/v1/user'))return reply({id:owner,is_anonymous:false},allowed?200:401);
+      if(String(url).endsWith('/auth/v1/user'))return reply({id:owner,is_anonymous:false, user_metadata:{pinmap_ai_consent:{agreed:true,version:1,provider:'openai',at:'2026-12-31T00:00:00Z'}}},allowed?200:401);
       reads++;return reply([{...row,user_id:owner}]);
     };
     const get=async etag=>{

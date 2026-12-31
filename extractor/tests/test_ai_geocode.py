@@ -33,7 +33,8 @@ class AiGeocodeTests(unittest.TestCase):
             return {'status': 'completed', 'output': [{'content': [
                 {'type': 'output_text', 'text': json.dumps(body)}]}]}
         places = [{'name': '서울숲', 'address': None, 'evidence': {'quote': '서울숲'}}]
-        result, error = estimate_locations(places, {'OPENAI_API_KEY': 'test-key'}, reply)
+        result, error = estimate_locations(places, {'MULTIUSER_AI_PROVIDER': 'openai',
+                                                    'OPENAI_API_KEY': 'test-key'}, reply)
         self.assertIsNone(error)
         self.assertEqual(result, {})
 

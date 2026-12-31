@@ -24,6 +24,11 @@ const reservations=await Promise.all(Array.from({length:301},()=>db.query('selec
 assert.equal(reservations.filter(x=>x.rows[0].result.allowed).length,300);assert.equal(reservations[300].rows[0].result.error,'monthly_analysis_limit');
 const r=reservations[0].rows[0].result.reservation_id;await db.query('select public.pinmap_finish_analysis($1,false)',[r]);const freed=(await db.query('select public.pinmap_reserve_analysis($1,$2) result',[user,'sandbox'])).rows[0].result;assert(freed.allowed);
 await db.query('select public.pinmap_finish_analysis($1,true)',[freed.reservation_id]);assert.equal((await db.query("select count(*)::int n from pinmap_analysis_usage where state='completed'")).rows[0].n,1);
+// The iOS app reserves under an unused environment: a paid account gets the free quota only.
+const iosReservations=[];for(let n=0;n<51;n++)iosReservations.push((await db.query('select public.pinmap_reserve_analysis($1,$2) result',[user,'ios_free'])).rows[0].result);
+assert.equal(iosReservations.filter(x=>x.allowed).length,50);assert.equal(iosReservations[50].error,'free_monthly_analysis_limit');
+assert.equal((await db.query("select count(*)::int n from pinmap_analysis_usage where state='completed'")).rows[0].n,1);
+for(const item of iosReservations.slice(0,50))await db.query('select public.pinmap_finish_analysis($1,false)',[item.reservation_id]);
 const end=new Date(Date.now()+86400000*60).toISOString();await apply('renew',{...s,period_start:s.period_end,period_end:end,paid_until:end,provider_updated_at:new Date(Date.now()+1000).toISOString()});
 // Future billing period cannot grant early access.
 assert.equal((await db.query('select public.pinmap_reserve_analysis($1,$2) result',[user,'sandbox'])).rows[0].result.allowed,true);

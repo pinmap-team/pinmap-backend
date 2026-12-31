@@ -167,6 +167,29 @@ def normalized_place_name(value):
     return re.sub(r'[^0-9a-z가-힣]', '', value.casefold())
 
 
+def merge_same_building(places, caption=''):
+    """Speech and signs spell one venue differently; the building number settles it."""
+    source = normalized_place_name(caption)
+    result = []
+    for place in places:
+        name = normalized_place_name(place.get('name'))
+        twin = next((old for old in result if name and detailed_korean_address(place.get('address')) and
+                     same_building(place['address'], old.get('address')) and (other := normalized_place_name(old.get('name'))) and
+                     re.findall(r'\d+', name) == re.findall(r'\d+', other) and
+                     (name in other or other in name or difflib.SequenceMatcher(None, name, other).ratio() >= .75)), None)
+        if not twin:
+            result.append(place)
+            continue
+        # Keep the spelling written in the caption, then the longer one.
+        other = normalized_place_name(twin.get('name'))
+        if (name in source, len(name)) > (other in source, len(other)):
+            twin['name'] = place['name']
+            twin['evidence'] = place.get('evidence')
+        if not valid_world_point(twin.get('coordinates')) and valid_world_point(place.get('coordinates')):
+            twin.update({key: place[key] for key in ('coordinates', 'coordinate_source', 'map_selection') if key in place})
+    return result
+
+
 def drop_vague_duplicates(places):
     """Separate image chunks can name one venue twice, once with only a district."""
     result = []
@@ -327,6 +350,94 @@ def geocode_address(address, opener=None):
     return first
 
 
+def naver_request(query, client_id, client_secret):
+    return urllib.request.Request(
+        'https://naverapihub.apigw.ntruss.com/search/v1/local?' + urlencode({'query': query, 'display': 5, 'start': 1}),
+        headers={'X-NCP-APIGW-API-KEY-ID': client_id, 'X-NCP-APIGW-API-KEY': client_secret})
+
+
+def naver_results(body):
+    raw = []
+    for item in body.get('items') or []:
+        if not isinstance(item, dict):
+            continue
+        name = item.get('title')
+        address = item.get('roadAddress') or item.get('address')
+        if not isinstance(name, str) or not isinstance(address, str):
+            continue
+        candidate = {'name': name, 'address': address, 'type': str(item.get('category') or '')[:160]}
+        try:
+            lat, lng = float(item['mapy']), float(item['mapx'])
+            # The API describes WGS84 coordinates, but live local-search
+            # responses can still encode degrees as integers scaled by 1e7.
+            if abs(lat) > 90 or abs(lng) > 180:
+                lat, lng = lat / 10000000, lng / 10000000
+            point = {'lat': lat, 'lng': lng}
+            if valid_korean_point(point):
+                candidate['coordinates'] = point
+        except (KeyError, TypeError, ValueError):
+            pass
+        raw.append(candidate)
+    return raw
+
+
+BUILDING = re.compile(r'([가-힣0-9·.]+(?:로|길)|[가-힣0-9]+(?:동|읍|면|리|가))\s*(\d+(?:-\d+)?)(?!\d|층|호)')
+
+
+def same_building(left, right):
+    """Require the same street and building number, not merely the same district."""
+    return bool(set(BUILDING.findall(left or '')) & set(BUILDING.findall(right or '')) and
+                compatible_place_addresses(left, right))
+
+
+def verify_korean_pins(places, settings, opener=None):
+    """Replace model-estimated Korean coordinates with Naver's when the venue is certain."""
+    client_id, secret = (settings.get(name, '').strip() for name in ('NAVER_CLIENT_ID', 'NAVER_CLIENT_SECRET'))
+    if not client_id or not secret:
+        return 0
+    opener = opener or urllib.request.urlopen
+
+    def search(query):
+        try:
+            with opener(naver_request(query[:100], client_id, secret), timeout=5) as response:
+                body = json.load(response)
+            return naver_results(body) if isinstance(body, dict) else []
+        except (urllib.error.URLError, ValueError, OSError, TypeError):
+            return []
+
+    def find(place):
+        name, address, estimate = (place.get('name') or '').strip(), place.get('address') or '', place.get('coordinates')
+        if detailed_korean_address(address):
+            building = BUILDING.search(address)
+            street = address[:building.end()] if building else address
+            district = re.search(r'[가-힣]{1,8}(?:구|군|시)(?=\s)', address)
+            queries = ([' '.join(filter(None, (district and district[0], name)))] if name else []) + [street]
+            for query in queries:
+                for item in search(query):
+                    if item.get('coordinates') and same_building(address, item['address']):
+                        return item
+        elif name and valid_korean_point(estimate):
+            exact = [item for item in search(name) if item.get('coordinates') and
+                     normalized_place_name(item['name']) == normalized_place_name(name) and
+                     math.hypot((item['coordinates']['lat'] - estimate['lat']) * 111000,
+                                (item['coordinates']['lng'] - estimate['lng']) * 88000) <= 5000]
+            if len(exact) == 1 and (not address or compatible_place_addresses(address, exact[0]['address'])):
+                return exact[0]
+        return None
+
+    waiting = [place for place in places if place.get('coordinate_source') != 'naver_local_search'][:40]
+    if not waiting:
+        return 0
+    with ThreadPoolExecutor(max_workers=min(4, len(waiting))) as pool:
+        found = list(pool.map(find, waiting))
+    for place, item in zip(waiting, found):
+        if item:
+            place.pop('coordinate_conflict', None)
+            place.update(coordinates=item['coordinates'], coordinate_source='naver_local_search',
+                         map_selection='naver_local_search', address=place.get('address') or item['address'])
+    return sum(bool(item) for item in found)
+
+
 def lookup_place_address(name, settings=None, opener=None, area_hint=None, search_keyword=None):
     settings = ai_settings() if settings is None else settings
     opener = urllib.request.urlopen if opener is None else opener
@@ -353,9 +464,7 @@ def lookup_place_address(name, settings=None, opener=None, area_hint=None, searc
         return result
     if naver_id and naver_secret:
         provider = 'naver_local_search'
-        url = 'https://naverapihub.apigw.ntruss.com/search/v1/local?' + urlencode({'query': scoped_query, 'display': 5, 'start': 1})
-        request = urllib.request.Request(url, headers={'X-NCP-APIGW-API-KEY-ID': naver_id,
-                                                       'X-NCP-APIGW-API-KEY': naver_secret})
+        request = naver_request(scoped_query, naver_id, naver_secret)
     elif google_key:
         provider = 'google_places'
         request = urllib.request.Request('https://places.googleapis.com/v1/places:searchText',
@@ -387,27 +496,7 @@ def lookup_place_address(name, settings=None, opener=None, area_hint=None, searc
             return fallback
         return {'status': 'lookup_failed', 'provider': provider, 'candidates': []}
     if provider == 'naver_local_search':
-        raw = []
-        for item in body.get('items') or []:
-            if not isinstance(item, dict):
-                continue
-            name = item.get('title')
-            address = item.get('roadAddress') or item.get('address')
-            if not isinstance(name, str) or not isinstance(address, str):
-                continue
-            candidate = {'name': name, 'address': address, 'type': str(item.get('category') or '')[:160]}
-            try:
-                lat, lng = float(item['mapy']), float(item['mapx'])
-                # The API describes WGS84 coordinates, but live local-search
-                # responses can still encode degrees as integers scaled by 1e7.
-                if abs(lat) > 90 or abs(lng) > 180:
-                    lat, lng = lat / 10000000, lng / 10000000
-                point = {'lat': lat, 'lng': lng}
-                if valid_korean_point(point):
-                    candidate['coordinates'] = point
-            except (KeyError, TypeError, ValueError):
-                pass
-            raw.append(candidate)
+        raw = naver_results(body)
         try:
             more = int(body.get('total', 0)) > len(raw)
         except (TypeError, ValueError):
@@ -1464,10 +1553,12 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                     previous['coordinate_conflict'] = True
             elif not previous.get('coordinate_conflict') and valid_world_point(new_point):
                 previous.update(coordinates=new_point, coordinate_source='ai_estimate')
-        places = drop_vague_duplicates(dedupe(list(merged_places.values())))
+        places = merge_same_building(drop_vague_duplicates(dedupe(list(merged_places.values()))), caption)
         events = dedupe_events(events)
         if places and events:
             places = without_event_title_places(places, events)
+        with measure_stage(context, 'map_verify'):
+            counts['naver_pins'] = verify_korean_pins(places, settings)
         missing = sum(not valid_world_point(place.get('coordinates')) for place in places)
         eligible = sum(not valid_world_point(place.get('coordinates')) and
                        bool(place.get('address') or len(place.get('name') or '') >= 3) for place in places)
@@ -1495,6 +1586,10 @@ def extract_one_ai_only(post, media_root=None, ignore_caption=False, content_typ
                 if not valid_world_point(point) or (detailed_korean_address(address) and not valid_korean_point(point)):
                     continue
                 place.update(coordinates=point, coordinate_source='ai_estimate', map_selection='ai_estimate')
+        unverified = [place for place in places if not detailed_korean_address(place.get('address'))]
+        if counts['ai_geocode_calls'] and unverified:
+            with measure_stage(context, 'map_verify'):
+                counts['naver_pins'] += verify_korean_pins(unverified, settings)
         public_candidates = [place for place in places
                              if not valid_world_point(place.get('coordinates'))
                              and place.get('name') and place.get('address')][:8]

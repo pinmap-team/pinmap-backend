@@ -249,3 +249,7 @@ Summary headings must fit a conservative single-line mobile width budget: at mos
 Saved-place reads use the same server-only storage configuration as content-save, with an authenticated user filter and returned owner validation. Unknown or other users' places cannot be sent to the model. Deploy the API and extractor with the frontend together.
 
 Local verification: 107 Node tests and 159 Python tests passed. A real AI call using saved places obtained through the authenticated content API completed in 4.2 seconds for food/cafe, 14:30–18:00, three stops. This tested the modified local extractor and recommendation result validation against the real provider, not the deployed API/billing path. No course was saved by this check.
+
+### Saved list database reads (2027-01-01)
+
+`media=dedupe&sync=1` 목록은 `database/012_record_version.sql` 적용 후, 클라이언트가 이미 가진 게시물의 본문(사진 포함)을 DB에서 다시 읽지 않는다. 먼저 `id,user_id,record_version`만 조회하고 바뀐 게시물만 전체를 읽는다. `record_version`은 기존 `versions`와 같은 내용 해시이며, 내용이 바뀌면 DB 트리거가 지운다. SQL을 적용하기 전에는 기존처럼 전체 행을 읽으므로 배포 순서와 무관하게 동작한다. 새 기기의 첫 방문은 전체를 읽는다.

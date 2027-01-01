@@ -7,6 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { domesticGoogleLocation } = require('../lib/map-region.cjs');
 const summaryTitle = require('../lib/summary-title.cjs');
 const listTransfer = require('../lib/content-list-transfer');
+const listVersions = require('../lib/content-list-versions');
 
 const MAX_REQUEST_BYTES = 4096;
 const MAX_CAPTURE_REQUEST_BYTES = 3 * 1024 * 1024;
@@ -470,9 +471,16 @@ module.exports = async function contentSave(req, res) {
   if (auth.status !== 200) return res.status(auth.status).json({
     error: auth.status === 503 ? 'auth_unavailable' : 'authentication_required' });
   if (req.method === 'GET') {
-    const listed = await listContent(storage, auth.userId, query);
-    if (listed.status !== 200) return res.status(listed.status).json({ error: listed.error });
-    const full = { items: listed.items, next_offset: listed.next_offset };
+    const sync = req.query?.media === 'sync' || (req.query?.media === 'dedupe' && req.query?.sync === '1');
+    const known = sync ? listTransfer.knownVersions(req.query?.known) : null;
+    let full = known && await listVersions.listByVersion({ origin: storage.origin,
+      headers: extra => dataHeaders(storage, extra), select: SELECT, userId: auth.userId,
+      limit: query.limit, offset: query.offset, known, readJson: limitedJson });
+    if (!full) {
+      const listed = await listContent(storage, auth.userId, query);
+      if (listed.status !== 200) return res.status(listed.status).json({ error: listed.error });
+      full = { items: listed.items, next_offset: listed.next_offset };
+    }
     return listTransfer.sendList(req, res, auth.userId, full);
   }
   if (req.method === 'DELETE') {
